@@ -13,6 +13,7 @@ using Microsoft.OpenApi;
 using MyApi.Data;
 using MyApi.Middleware;
 using MyApi.Services;
+using MyApi.Swagger;
 using Serilog;
 
 // ───────────── SERILOG BOOTSTRAP ─────────────
@@ -268,11 +269,35 @@ try
     {
         options.SwaggerDoc("v1", new OpenApiInfo
         {
-            Title = "NRP MyApi",
+            Title = "NRP MyApi — All Endpoints",
             Version = "v1",
-            Description = "National Reading Project v5.0 REST API — JWT Auth + TOTP MFA, " +
-                          "PostgreSQL FORCE RLS, Rate Limiting, Judging, Social, AI Simulator, and Sync"
+            Description = "Complete National Reading Project v5.0 REST API (104 tables, 11 views). " +
+                          "Use the definition dropdown at the top right to filter by Public/Participant, Coordinator & Judging, or Admin & Ops."
         });
+
+        options.SwaggerDoc("v1-public", new OpenApiInfo
+        {
+            Title = "NRP MyApi — Participant & Public API",
+            Version = "v1",
+            Description = "Endpoints for anonymous browsing and authenticated participants (Mobile & Web client)."
+        });
+
+        options.SwaggerDoc("v1-staff", new OpenApiInfo
+        {
+            Title = "NRP MyApi — Coordinator & Judging",
+            Version = "v1",
+            Description = "Endpoints requiring Coordinator, Evaluator, or Admin privileges."
+        });
+
+        options.SwaggerDoc("v1-admin", new OpenApiInfo
+        {
+            Title = "NRP MyApi — Admin & Ops",
+            Version = "v1",
+            Description = "Admin-only configuration, audit logs, monitoring, and materialized view refresh endpoints."
+        });
+
+        options.DocInclusionPredicate(SwaggerDocSelector.Includes);
+        options.OperationFilter<SwaggerMetadataOperationFilter>();
 
         var xmlFile = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";
         var xmlPath = Path.Combine(AppContext.BaseDirectory, xmlFile);
@@ -287,14 +312,6 @@ try
             BearerFormat = "JWT",
             In = ParameterLocation.Header,
             Description = "Paste your JWT access token here (without 'Bearer ' prefix)"
-        });
-
-        options.AddSecurityRequirement(doc =>
-        {
-            var requirement = new OpenApiSecurityRequirement();
-            var schemeRef = new OpenApiSecuritySchemeReference("Bearer", doc);
-            requirement[schemeRef] = new List<string>();
-            return requirement;
         });
     });
 
@@ -367,8 +384,18 @@ try
         app.UseSwagger();
         app.UseSwaggerUI(options =>
         {
-            options.SwaggerEndpoint("/swagger/v1/swagger.json", "MyApi v1");
+            options.SwaggerEndpoint("/swagger/v1/swagger.json", "All Endpoints (v1)");
+            options.SwaggerEndpoint("/swagger/v1-public/swagger.json", "Participant & Public API");
+            options.SwaggerEndpoint("/swagger/v1-staff/swagger.json", "Coordinator & Judging");
+            options.SwaggerEndpoint("/swagger/v1-admin/swagger.json", "Admin & Ops");
             options.RoutePrefix = string.Empty;
+            options.DocumentTitle = "NRP MyApi — Swagger UI";
+            options.DocExpansion(Swashbuckle.AspNetCore.SwaggerUI.DocExpansion.List);
+            options.DefaultModelsExpandDepth(0);
+            options.EnableFilter();
+            options.EnableDeepLinking();
+            options.DisplayRequestDuration();
+            options.EnablePersistAuthorization();
         });
     }
 
