@@ -10,6 +10,7 @@ namespace MyApi.Controllers;
 
 [ApiController]
 [Route("api")]
+[Tags("Engagement")]
 [Authorize]
 [Produces("application/json")]
 public class EngagementController : ControllerBase
@@ -19,6 +20,7 @@ public class EngagementController : ControllerBase
     public EngagementController(AppDbContext db) => _db = db;
 
     [HttpGet("achievements")]
+    [ProducesResponseType(typeof(ApiResponse<List<AchievementProgressDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetAchievements()
     {
         var userId = GetUserId();
@@ -38,19 +40,21 @@ public class EngagementController : ControllerBase
         {
             progress.TryGetValue(b.Id, out var up);
             var target = b.Requirements.FirstOrDefault()?.TargetValue ?? 1;
-            return new
+            return new AchievementProgressDto
             {
-                b.Id, b.Code, b.Name, b.Description, b.Category, b.XpReward,
+                Id = b.Id, Code = b.Code, Name = b.Name, Description = b.Description,
+                Category = b.Category, XpReward = b.XpReward,
                 TargetValue = target,
                 ProgressValue = up?.ProgressValue ?? 0,
                 IsUnlocked = up?.IsUnlocked ?? false,
                 UnlockedAt = up?.UnlockedAt
             };
-        });
-        return Ok(ApiResponse<object>.Ok(result));
+        }).ToList();
+        return Ok(ApiResponse<List<AchievementProgressDto>>.Ok(result));
     }
 
     [HttpGet("challenges")]
+    [ProducesResponseType(typeof(ApiResponse<List<ChallengeProgressDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetChallenges()
     {
         var userId = GetUserId();
@@ -64,20 +68,22 @@ public class EngagementController : ControllerBase
         var result = challenges.Select(c =>
         {
             progress.TryGetValue(c.Id, out var uc);
-            return new
+            return new ChallengeProgressDto
             {
-                c.Id, c.Name, c.Description, c.ChallengeCadence, c.StartDate, c.EndDate,
-                c.Goal, c.TargetBooks, c.TargetPages, c.BonusXp,
+                Id = c.Id, Name = c.Name, Description = c.Description,
+                ChallengeCadence = c.ChallengeCadence, StartDate = c.StartDate, EndDate = c.EndDate,
+                Goal = c.Goal, TargetBooks = c.TargetBooks, TargetPages = c.TargetPages, BonusXp = c.BonusXp,
                 BooksCompleted = uc?.BooksCompleted ?? 0,
                 PagesRead = uc?.PagesRead ?? 0,
                 CompletionPercentage = uc?.CompletionPercentage ?? 0,
                 CompletedAt = uc?.CompletedAt
             };
-        });
-        return Ok(ApiResponse<object>.Ok(result));
+        }).ToList();
+        return Ok(ApiResponse<List<ChallengeProgressDto>>.Ok(result));
     }
 
     [HttpPost("challenges/{id:long}/progress")]
+    [ProducesResponseType(typeof(ApiResponse<UserChallenge>), StatusCodes.Status200OK)]
     public async Task<IActionResult> UpdateChallengeProgress(long id, [FromBody] UpdateChallengeProgressRequest request)
     {
         var userId = GetUserId();
@@ -115,6 +121,7 @@ public class EngagementController : ControllerBase
     }
 
     [HttpGet("activity/streak")]
+    [ProducesResponseType(typeof(ApiResponse<StreakStatusDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetStreak()
     {
         var userId = GetUserId();
@@ -128,10 +135,11 @@ public class EngagementController : ControllerBase
             .OrderByDescending(a => a.ActivityDate)
             .ToListAsync();
 
-        return Ok(ApiResponse<object>.Ok(new { streak, recentActivity = calendar }));
+        return Ok(ApiResponse<StreakStatusDto>.Ok(new StreakStatusDto { Streak = streak, RecentActivity = calendar }));
     }
 
     [HttpPost("activity/log")]
+    [ProducesResponseType(typeof(ApiResponse<LoggedActivityDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> LogActivity([FromBody] LogReadingActivityRequest request)
     {
         var userId = GetUserId();
@@ -202,10 +210,13 @@ public class EngagementController : ControllerBase
         await EvaluateStreakBadgesAsync(userId.Value, streak.CurrentStreakDays);
         await _db.SaveChangesAsync();
 
-        return Ok(ApiResponse<object>.Ok(new { activity, streak, xpEarned }, "Reading activity logged."));
+        return Ok(ApiResponse<LoggedActivityDto>.Ok(
+            new LoggedActivityDto { Activity = activity, Streak = streak, XpEarned = xpEarned },
+            "Reading activity logged."));
     }
 
     [HttpGet("activity/points")]
+    [ProducesResponseType(typeof(ApiResponse<PointsHistoryDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetPointsHistory()
     {
         var userId = GetUserId();
@@ -217,7 +228,8 @@ public class EngagementController : ControllerBase
             .OrderByDescending(p => p.CreatedAt)
             .Take(50)
             .ToListAsync();
-        return Ok(ApiResponse<object>.Ok(new { balance = user?.Points ?? 0, tier = user?.TierLevel, transactions = tx }));
+        return Ok(ApiResponse<PointsHistoryDto>.Ok(
+            new PointsHistoryDto { Balance = user?.Points ?? 0, Tier = user?.TierLevel, Transactions = tx }));
     }
 
     private async Task AwardPointsAsync(long userId, int delta, string reason, string? refType, long? refId, string notes)

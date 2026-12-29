@@ -11,6 +11,7 @@ namespace MyApi.Controllers;
 
 [ApiController]
 [Route("api")]
+[Tags("Institutions")]
 [Produces("application/json")]
 public class InstitutionsController : ControllerBase
 {
@@ -20,12 +21,14 @@ public class InstitutionsController : ControllerBase
 
     [HttpGet("institutions/types")]
     [OutputCache(PolicyName = "PublicReference60s")]
+    [ProducesResponseType(typeof(ApiResponse<List<InstitutionType>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetTypes()
         => Ok(ApiResponse<List<InstitutionType>>.Ok(
             await _db.InstitutionTypes.AsNoTracking().OrderBy(t => t.Id).ToListAsync()));
 
     [HttpGet("administrations")]
     [OutputCache(PolicyName = "PublicReference60s", VaryByQueryKeys = ["governorateId", "search"])]
+    [ProducesResponseType(typeof(ApiResponse<List<EducationalAdministration>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetAdministrations([FromQuery] long? governorateId = null, [FromQuery] string? search = null)
     {
         var query = _db.EducationalAdministrations.AsNoTracking().AsQueryable();
@@ -38,6 +41,7 @@ public class InstitutionsController : ControllerBase
     }
 
     [HttpGet("institutions")]
+    [ProducesResponseType(typeof(ApiResponse<InstitutionSearchPageDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> Search(
         [FromQuery] long? governorateId = null,
         [FromQuery] long? administrationId = null,
@@ -62,19 +66,25 @@ public class InstitutionsController : ControllerBase
         var total = await query.CountAsync();
         var items = await query.OrderBy(i => i.Name)
             .Skip((page - 1) * pageSize).Take(pageSize)
-            .Select(i => new
+            .Select(i => new InstitutionSearchItemDto
             {
-                i.Id, i.Code, i.Name, i.FacultyName, i.Address, i.IsVerified,
-                i.GovernorateId, i.AdministrationId, i.InstitutionTypeId,
+                Id = i.Id, Code = i.Code, Name = i.Name, FacultyName = i.FacultyName,
+                Address = i.Address, IsVerified = i.IsVerified,
+                GovernorateId = i.GovernorateId, AdministrationId = i.AdministrationId,
+                InstitutionTypeId = i.InstitutionTypeId,
                 TypeCode = i.InstitutionType.Code,
                 TypeNameEn = i.InstitutionType.NameEn,
                 TypeNameAr = i.InstitutionType.NameAr
             }).ToListAsync();
 
-        return Ok(ApiResponse<object>.Ok(new { items, page, pageSize, totalCount = total }));
+        return Ok(ApiResponse<InstitutionSearchPageDto>.Ok(new InstitutionSearchPageDto
+        {
+            Items = items, Page = page, PageSize = pageSize, TotalCount = total
+        }));
     }
 
     [HttpGet("institutions/{id:long}")]
+    [ProducesResponseType(typeof(ApiResponse<EducationalInstitution>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetById(long id)
     {
         var item = await _db.EducationalInstitutions.AsNoTracking()
@@ -86,6 +96,7 @@ public class InstitutionsController : ControllerBase
 
     [Authorize]
     [HttpPut("profile/institutional")]
+    [ProducesResponseType(typeof(ApiResponse<UserProfile>), StatusCodes.Status200OK)]
     public async Task<IActionResult> LinkInstitutionalProfile([FromBody] UpdateInstitutionalProfileRequest request)
     {
         var userId = GetUserId();
@@ -113,6 +124,13 @@ public class InstitutionsController : ControllerBase
         }
 
         if (request.FullName is not null) user.FullName = request.FullName.Trim();
+        if (request.Bio is not null) user.Bio = request.Bio.Trim();
+        if (request.ProfilePictureId.HasValue)
+        {
+            if (!await _db.Assets.AnyAsync(a => a.Id == request.ProfilePictureId.Value))
+                return BadRequest(ApiResponse.Fail("Invalid profilePictureId."));
+            user.ProfilePictureId = request.ProfilePictureId.Value;
+        }
         if (request.Phone is not null) user.Phone = request.Phone.Trim();
         if (request.EducationalStage is not null) user.EducationalStage = request.EducationalStage.Trim();
         if (request.AcademicGrade is not null) user.AcademicGrade = request.AcademicGrade.Trim();
@@ -128,11 +146,15 @@ public class InstitutionsController : ControllerBase
             Email = user.Email,
             UserType = user.UserType,
             FullName = user.FullName,
+            Bio = user.Bio,
+            ProfilePictureId = user.ProfilePictureId,
             PrimaryGovernorateId = user.PrimaryGovernorateId,
             PrimaryInstitutionId = user.PrimaryInstitutionId,
             EducationalStage = user.EducationalStage,
             AcademicGrade = user.AcademicGrade,
             DateOfBirth = user.DateOfBirth,
+            TermsAcceptedAt = user.TermsAcceptedAt,
+            TermsVersion = user.TermsVersion,
             Points = user.Points,
             TierLevel = user.TierLevel,
             LevelNumber = user.LevelNumber,

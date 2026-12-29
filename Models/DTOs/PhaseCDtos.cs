@@ -4,6 +4,8 @@ namespace MyApi.Models.DTOs;
 public class UpdateInstitutionalProfileRequest
 {
     public string? FullName { get; set; }
+    public string? Bio { get; set; }
+    public long? ProfilePictureId { get; set; }
     public string? Phone { get; set; }
     public long? PrimaryGovernorateId { get; set; }
     public long? PrimaryInstitutionId { get; set; }

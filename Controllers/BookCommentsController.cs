@@ -10,6 +10,7 @@ namespace MyApi.Controllers;
 
 [ApiController]
 [Route("api")]
+[Tags("Books")]
 [Produces("application/json")]
 public class BookCommentsController : ControllerBase
 {
@@ -23,6 +24,7 @@ public class BookCommentsController : ControllerBase
     }
 
     [HttpGet("books/{bookId:long}/comments")]
+    [ProducesResponseType(typeof(ApiResponse<List<BookCommentResponse>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetBookComments(long bookId)
     {
         try
@@ -37,6 +39,7 @@ public class BookCommentsController : ControllerBase
 
     [Authorize]
     [HttpPost("books/{bookId:long}/comments")]
+    [ProducesResponseType(typeof(ApiResponse<BookCommentResponse>), StatusCodes.Status201Created)]
     public async Task<IActionResult> Create(long bookId, [FromBody] CreateBookCommentRequest request)
     {
         var validation = await _validator.ValidateAsync(request);
@@ -59,6 +62,7 @@ public class BookCommentsController : ControllerBase
 
     [Authorize]
     [HttpDelete("comments/{id:long}")]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> Delete(long id)
     {
         var userId = GetUserId();

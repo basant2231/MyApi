@@ -10,6 +10,7 @@ namespace MyApi.Controllers;
 
 [ApiController]
 [Route("api")]
+[Tags("Messaging")]
 [Authorize]
 [Produces("application/json")]
 public class MessagingController : ControllerBase
@@ -20,6 +21,7 @@ public class MessagingController : ControllerBase
 
     // ── Notifications ──
     [HttpGet("notifications")]
+    [ProducesResponseType(typeof(ApiResponse<List<Notification>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetNotifications([FromQuery] bool unreadOnly = false)
     {
         var userId = GetUserId();
@@ -32,6 +34,7 @@ public class MessagingController : ControllerBase
     }
 
     [HttpPatch("notifications/{id:long}/read")]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> MarkRead(long id)
     {
         var userId = GetUserId();
@@ -45,6 +48,7 @@ public class MessagingController : ControllerBase
     }
 
     [HttpPost("notifications/read-all")]
+    [ProducesResponseType(typeof(ApiResponse<MarkedReadCountDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> MarkAllRead()
     {
         var userId = GetUserId();
@@ -53,11 +57,12 @@ public class MessagingController : ControllerBase
         var unread = await _db.Notifications.Where(n => n.UserId == userId.Value && !n.IsRead).ToListAsync();
         foreach (var n in unread) n.IsRead = true;
         await _db.SaveChangesAsync();
-        return Ok(ApiResponse<object>.Ok(new { markedCount = unread.Count }, "All notifications marked as read."));
+        return Ok(ApiResponse<MarkedReadCountDto>.Ok(new MarkedReadCountDto { MarkedCount = unread.Count }, "All notifications marked as read."));
     }
 
     // ── Conversations & Direct Messages ──
     [HttpPost("conversations")]
+    [ProducesResponseType(typeof(ApiResponse<Conversation>), StatusCodes.Status201Created)]
     public async Task<IActionResult> CreateConversation([FromBody] CreateConversationRequest request)
     {
         var userId = GetUserId();
@@ -92,6 +97,7 @@ public class MessagingController : ControllerBase
     }
 
     [HttpGet("conversations")]
+    [ProducesResponseType(typeof(ApiResponse<List<Conversation>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetMyConversations()
     {
         var userId = GetUserId();
@@ -102,6 +108,7 @@ public class MessagingController : ControllerBase
     }
 
     [HttpGet("conversations/{id:long}/messages")]
+    [ProducesResponseType(typeof(ApiResponse<List<DirectMessage>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetMessages(long id)
     {
         if (!await _db.Conversations.AnyAsync(c => c.Id == id))
@@ -114,6 +121,7 @@ public class MessagingController : ControllerBase
     }
 
     [HttpPost("conversations/{id:long}/messages")]
+    [ProducesResponseType(typeof(ApiResponse<DirectMessage>), StatusCodes.Status201Created)]
     public async Task<IActionResult> SendMessage(long id, [FromBody] SendDirectMessageRequest request)
     {
         var userId = GetUserId();
@@ -141,12 +149,14 @@ public class MessagingController : ControllerBase
 
     // ── Broadcast Campaigns (Coordinator/Admin targeted fan-out) ──
     [HttpGet("broadcasts")]
+    [ProducesResponseType(typeof(ApiResponse<List<BroadcastCampaign>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetBroadcasts()
         => Ok(ApiResponse<List<BroadcastCampaign>>.Ok(
             await _db.BroadcastCampaigns.AsNoTracking().OrderByDescending(b => b.CreatedAt).Take(50).ToListAsync()));
 
     [Authorize(Policy = "RequireCoordinatorOrAdmin")]
     [HttpPost("broadcasts")]
+    [ProducesResponseType(typeof(ApiResponse<BroadcastDispatchedDto>), StatusCodes.Status201Created)]
     public async Task<IActionResult> SendBroadcast([FromBody] CreateBroadcastRequest request)
     {
         var userId = GetUserId();
@@ -200,7 +210,9 @@ public class MessagingController : ControllerBase
         }
         await _db.SaveChangesAsync();
 
-        return StatusCode(201, ApiResponse<object>.Created(new { campaign, recipientCount = targetIds.Count }, "Broadcast dispatched."));
+        return StatusCode(201, ApiResponse<BroadcastDispatchedDto>.Created(
+            new BroadcastDispatchedDto { Campaign = campaign, RecipientCount = targetIds.Count },
+            "Broadcast dispatched."));
     }
 
     private long? GetUserId()

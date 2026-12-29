@@ -4,8 +4,8 @@ namespace MyApi.Models.DTOs;
 /// Paginated response — used for listing books.
 /// 
 /// In Flutter, you'd use this for infinite scroll / "load more":
-///   - First call: /api/books?page=1&pageSize=20
-///   - Load more:  /api/books?page=2&pageSize=20
+///   - First call: /api/books?page=1&amp;pageSize=20
+///   - Load more:  /api/books?page=2&amp;pageSize=20
 ///   - Until hasNextPage == false
 /// </summary>
 public class PaginatedResponse<T>

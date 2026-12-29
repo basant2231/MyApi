@@ -9,6 +9,7 @@ namespace MyApi.Controllers;
 
 [ApiController]
 [Route("api")]
+[Tags("Reference")]
 [Produces("application/json")]
 public class ReferenceController : ControllerBase
 {
@@ -18,6 +19,7 @@ public class ReferenceController : ControllerBase
 
     [HttpGet("governorates")]
     [OutputCache(PolicyName = "PublicReference60s")]
+    [ProducesResponseType(typeof(ApiResponse<List<Governorate>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetGovernorates()
     {
         var items = await _db.Governorates.AsNoTracking()
@@ -28,6 +30,7 @@ public class ReferenceController : ControllerBase
 
     [HttpGet("governorates/{id:long}/stats")]
     [OutputCache(PolicyName = "PublicReference60s", VaryByRouteValueNames = ["id"])]
+    [ProducesResponseType(typeof(ApiResponse<GovernoratePerformance>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetGovernorateStats(long id)
     {
         var stats = await _db.GovernoratePerformances.AsNoTracking()
@@ -39,6 +42,7 @@ public class ReferenceController : ControllerBase
 
     [HttpGet("faqs")]
     [OutputCache(PolicyName = "PublicReference60s", VaryByQueryKeys = ["category"])]
+    [ProducesResponseType(typeof(ApiResponse<List<Faq>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetFaqs([FromQuery] string? category = null)
     {
         var query = _db.Faqs.AsNoTracking().AsQueryable();
@@ -50,7 +54,9 @@ public class ReferenceController : ControllerBase
     }
 
     [HttpGet("competitions/seasons/current")]
+    [Tags("Competitions")]
     [OutputCache(PolicyName = "PublicReference60s")]
+    [ProducesResponseType(typeof(ApiResponse<ActiveSeasonResponse>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetCurrentSeason()
     {
         var season = await _db.CompetitionSeasons.AsNoTracking()

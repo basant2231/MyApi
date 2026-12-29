@@ -10,6 +10,7 @@ namespace MyApi.Controllers;
 
 [ApiController]
 [Route("api")]
+[Tags("Community")]
 [Produces("application/json")]
 public class CommunityController : ControllerBase
 {
@@ -18,6 +19,7 @@ public class CommunityController : ControllerBase
     public CommunityController(AppDbContext db) => _db = db;
 
     [HttpGet("communities")]
+    [ProducesResponseType(typeof(ApiResponse<List<Community>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetCommunities([FromQuery] long? categoryId = null)
     {
         var q = _db.Communities.AsNoTracking().Where(c => c.IsActive);
@@ -27,6 +29,7 @@ public class CommunityController : ControllerBase
 
     [Authorize]
     [HttpPost("communities")]
+    [ProducesResponseType(typeof(ApiResponse<Community>), StatusCodes.Status201Created)]
     public async Task<IActionResult> CreateCommunity([FromBody] CreateCommunityRequest request)
     {
         var userId = GetUserId();
@@ -63,6 +66,7 @@ public class CommunityController : ControllerBase
 
     [Authorize]
     [HttpPost("communities/{id:long}/join")]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> Join(long id)
     {
         var userId = GetUserId();
@@ -93,6 +97,7 @@ public class CommunityController : ControllerBase
 
     [Authorize]
     [HttpDelete("communities/{id:long}/leave")]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> Leave(long id)
     {
         var userId = GetUserId();
@@ -106,6 +111,7 @@ public class CommunityController : ControllerBase
     }
 
     [HttpGet("communities/{id:long}/posts")]
+    [ProducesResponseType(typeof(ApiResponse<List<CommunityPost>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetPosts(long id, [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
     {
         page = Math.Max(1, page);
@@ -119,6 +125,7 @@ public class CommunityController : ControllerBase
 
     [Authorize]
     [HttpPost("communities/{id:long}/posts")]
+    [ProducesResponseType(typeof(ApiResponse<CommunityPost>), StatusCodes.Status201Created)]
     public async Task<IActionResult> CreatePost(long id, [FromBody] CreateCommunityPostRequest request)
     {
         var userId = GetUserId();
@@ -147,6 +154,7 @@ public class CommunityController : ControllerBase
 
     [Authorize]
     [HttpPost("posts/{id:long}/reactions")]
+    [ProducesResponseType(typeof(ApiResponse<PostReactionToggleDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> ToggleReaction(long id, [FromBody] ReactPostRequest request)
     {
         var userId = GetUserId();
@@ -170,16 +178,19 @@ public class CommunityController : ControllerBase
         }
         await _db.SaveChangesAsync(); // trg_post_reactions_like_count updates like_count
         var post = await _db.CommunityPosts.AsNoTracking().FirstAsync(p => p.Id == id);
-        return Ok(ApiResponse<object>.Ok(new { postId = id, type = request.Type, active, likeCount = post.LikeCount }));
+        return Ok(ApiResponse<PostReactionToggleDto>.Ok(
+            new PostReactionToggleDto { PostId = id, Type = request.Type, Active = active, LikeCount = post.LikeCount }));
     }
 
     [HttpGet("posts/{id:long}/threads")]
+    [ProducesResponseType(typeof(ApiResponse<List<DiscussionThread>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetThreads(long id)
         => Ok(ApiResponse<List<DiscussionThread>>.Ok(
             await _db.DiscussionThreads.AsNoTracking().Where(t => t.PostId == id && !t.IsDeleted).OrderBy(t => t.CreatedAt).ToListAsync()));
 
     [Authorize]
     [HttpPost("posts/{id:long}/threads")]
+    [ProducesResponseType(typeof(ApiResponse<DiscussionThread>), StatusCodes.Status201Created)]
     public async Task<IActionResult> CreateThread(long id, [FromBody] CreateThreadRequest request)
     {
         var userId = GetUserId();
@@ -204,6 +215,7 @@ public class CommunityController : ControllerBase
 
     [Authorize]
     [HttpPost("threads/{id:long}/vote")]
+    [ProducesResponseType(typeof(ApiResponse<ThreadVoteResultDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> VoteThread(long id, [FromBody] VoteThreadRequest request)
     {
         var userId = GetUserId();
@@ -219,11 +231,12 @@ public class CommunityController : ControllerBase
             existing.VoteValue = request.VoteValue;
         await _db.SaveChangesAsync(); // trg_thread_votes_like_count updates like_count
         var thread = await _db.DiscussionThreads.AsNoTracking().FirstAsync(t => t.Id == id);
-        return Ok(ApiResponse<object>.Ok(new { threadId = id, likeCount = thread.LikeCount }));
+        return Ok(ApiResponse<ThreadVoteResultDto>.Ok(new ThreadVoteResultDto { ThreadId = id, LikeCount = thread.LikeCount }));
     }
 
     // ── Quotes ──
     [HttpGet("quotes")]
+    [ProducesResponseType(typeof(ApiResponse<List<Quote>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetQuotes([FromQuery] long? bookId = null)
     {
         var q = _db.Quotes.AsNoTracking().Where(x => !x.IsDeleted);
@@ -233,6 +246,7 @@ public class CommunityController : ControllerBase
 
     [Authorize]
     [HttpPost("quotes")]
+    [ProducesResponseType(typeof(ApiResponse<Quote>), StatusCodes.Status201Created)]
     public async Task<IActionResult> CreateQuote([FromBody] CreateQuoteRequest request)
     {
         var userId = GetUserId();
@@ -256,6 +270,7 @@ public class CommunityController : ControllerBase
 
     [Authorize]
     [HttpDelete("quotes/{id:long}")]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> DeleteQuote(long id)
     {
         var userId = GetUserId();

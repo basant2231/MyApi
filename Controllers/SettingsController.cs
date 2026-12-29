@@ -9,7 +9,8 @@ using MyApi.Services;
 namespace MyApi.Controllers;
 
 [ApiController]
-[Route("api/[controller]")]
+[Route("api/settings")]
+[Tags("Settings")]
 [Authorize]
 [Produces("application/json")]
 public class SettingsController : ControllerBase
@@ -24,6 +25,7 @@ public class SettingsController : ControllerBase
     }
 
     [HttpGet]
+    [ProducesResponseType(typeof(ApiResponse<UserSettingsResponse>), StatusCodes.Status200OK)]
     public async Task<IActionResult> Get()
     {
         var userId = GetUserId();
@@ -32,6 +34,7 @@ public class SettingsController : ControllerBase
     }
 
     [HttpPut]
+    [ProducesResponseType(typeof(ApiResponse<UserSettingsResponse>), StatusCodes.Status200OK)]
     public async Task<IActionResult> Update([FromBody] UpdateUserSettingsRequest request)
     {
         var validation = await _validator.ValidateAsync(request);

@@ -14,12 +14,15 @@ public class User
     public string? FullName { get; set; }
     public string? Phone { get; set; }
     public string? Bio { get; set; }
+    public long? ProfilePictureId { get; set; }
     public string UserType { get; set; } = "participant";
     public long? PrimaryGovernorateId { get; set; }
     public long? PrimaryInstitutionId { get; set; }
     public string? EducationalStage { get; set; }
     public string? AcademicGrade { get; set; }
     public DateOnly? DateOfBirth { get; set; }
+    public DateTime? TermsAcceptedAt { get; set; }
+    public string? TermsVersion { get; set; }
     public int Points { get; set; }
     public string TierLevel { get; set; } = "beginner";
     public int LevelNumber { get; set; } = 1;

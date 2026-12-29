@@ -10,6 +10,7 @@ namespace MyApi.Controllers;
 
 [ApiController]
 [Route("api/competitions")]
+[Tags("Competitions")]
 [Produces("application/json")]
 public class CompetitionsController : ControllerBase
 {
@@ -18,11 +19,13 @@ public class CompetitionsController : ControllerBase
     public CompetitionsController(AppDbContext db) => _db = db;
 
     [HttpGet("categories")]
+    [ProducesResponseType(typeof(ApiResponse<List<CompetitionCategory>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetCategories()
         => Ok(ApiResponse<List<CompetitionCategory>>.Ok(
             await _db.CompetitionCategories.AsNoTracking().Where(c => c.IsActive).OrderBy(c => c.Id).ToListAsync()));
 
     [HttpGet("winners")]
+    [ProducesResponseType(typeof(ApiResponse<List<CompetitionWinner>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetHallOfFame([FromQuery] long? seasonId = null, [FromQuery] long? categoryId = null)
     {
         var q = _db.CompetitionWinners.AsNoTracking().Include(w => w.WinningBooks).AsQueryable();
@@ -34,6 +37,7 @@ public class CompetitionsController : ControllerBase
 
     [Authorize]
     [HttpPost("register")]
+    [ProducesResponseType(typeof(ApiResponse<RegisterCompetitionResultDto>), StatusCodes.Status201Created)]
     public async Task<IActionResult> Register([FromBody] RegisterCompetitionRequest request)
     {
         var userId = GetUserId();
@@ -89,11 +93,14 @@ public class CompetitionsController : ControllerBase
         _db.CompetitionSubmissions.Add(portfolio);
         await _db.SaveChangesAsync();
 
-        return StatusCode(201, ApiResponse<object>.Created(new { registration = reg, portfolioId = portfolio.Id }, "Registered for competition season."));
+        return StatusCode(201, ApiResponse<RegisterCompetitionResultDto>.Created(
+            new RegisterCompetitionResultDto { Registration = reg, PortfolioId = portfolio.Id },
+            "Registered for competition season."));
     }
 
     [Authorize]
     [HttpGet("my")]
+    [ProducesResponseType(typeof(ApiResponse<List<CompetitionRegistration>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetMyRegistrations()
     {
         var userId = GetUserId();
@@ -105,6 +112,7 @@ public class CompetitionsController : ControllerBase
 
     [Authorize]
     [HttpGet("portfolio")]
+    [ProducesResponseType(typeof(ApiResponse<CompetitionSubmission>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetPortfolio([FromQuery] long? seasonId = null)
     {
         var userId = GetUserId();
@@ -122,6 +130,7 @@ public class CompetitionsController : ControllerBase
 
     [Authorize]
     [HttpPost("portfolio/items")]
+    [ProducesResponseType(typeof(ApiResponse<CompetitionSubmissionItem>), StatusCodes.Status201Created)]
     public async Task<IActionResult> AddPortfolioItem([FromBody] AddPortfolioItemRequest request)
     {
         var userId = GetUserId();
@@ -183,6 +192,7 @@ public class CompetitionsController : ControllerBase
 
     [Authorize]
     [HttpPost("portfolio/submit")]
+    [ProducesResponseType(typeof(ApiResponse<CompetitionSubmission>), StatusCodes.Status200OK)]
     public async Task<IActionResult> SubmitPortfolio()
     {
         var userId = GetUserId();

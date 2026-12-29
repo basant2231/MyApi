@@ -22,6 +22,10 @@ public class UpdateBookRequest
     [Range(1, 50000, ErrorMessage = "Page count must be between 1 and 50000.")]
     public int? PageCount { get; set; }
 
+    public long? FullPdfAssetId { get; set; }
+    public double? EstimatedHours { get; set; }
+    public string? DifficultyLevel { get; set; }
+
     [MaxLength(50, ErrorMessage = "Genre must not exceed 50 characters.")]
     public string? Genre { get; set; }
 

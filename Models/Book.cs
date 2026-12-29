@@ -1,7 +1,7 @@
 namespace MyApi.Models;
 
 /// <summary>
-/// Maps to PostgreSQL `books` table (NRP v5.0 catalog with approval workflow & priority).
+/// Maps to PostgreSQL `books` table (NRP v5.0 catalog with approval workflow &amp; priority).
 /// </summary>
 public class Book
 {
@@ -12,12 +12,15 @@ public class Book
     public string? Isbn { get; set; }
     public long? CoverAssetId { get; set; }
     public Asset? CoverAsset { get; set; }
+    public long? FullPdfAssetId { get; set; }
     public string? Publisher { get; set; }
     public int? PublishedYear { get; set; }
     public string Language { get; set; } = "ar";
     public bool IsRtl { get; set; } = true;
     public double? AverageRating { get; set; }
     public int? PageCount { get; set; }
+    public double? EstimatedHours { get; set; }
+    public string? DifficultyLevel { get; set; }
     public string? Description { get; set; }
     public int Priority { get; set; }
     public string ApprovalStatus { get; set; } = "pending_review";

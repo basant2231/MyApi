@@ -11,6 +11,8 @@ public class Asset
     public string? AltText { get; set; }
     public string? MimeType { get; set; }
     public long? FileSizeBytes { get; set; }
+    public double? Width { get; set; }
+    public double? Height { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 
@@ -18,6 +20,10 @@ public class Author
 {
     public long Id { get; set; }
     public string Name { get; set; } = string.Empty;
+    public string? Bio { get; set; }
+    public DateOnly? BirthDate { get; set; }
+    public string? Nationality { get; set; }
+    public long? ProfilePictureId { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     public List<Book> Books { get; set; } = [];

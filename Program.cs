@@ -1,8 +1,11 @@
+using System.Net;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using FluentValidation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -58,6 +61,21 @@ try
         signingKeys.Add(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(previousJwtKey)));
 
     builder.Services.AddHttpContextAccessor();
+    builder.Services.Configure<RouteOptions>(o => o.LowercaseUrls = true);
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        options.ForwardLimit = 1;
+        var configuredProxies = builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>();
+        if (configuredProxies is { Length: > 0 })
+        {
+            foreach (var proxy in configuredProxies)
+            {
+                if (IPAddress.TryParse(proxy, out var ip))
+                    options.KnownProxies.Add(ip);
+            }
+        }
+    });
     builder.Services.AddSingleton<RlsDbConnectionInterceptor>();
     builder.Services.AddDbContext<AppDbContext>((sp, options) =>
         options.UseNpgsql(connectionString, npgsql => npgsql.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery))
@@ -187,6 +205,16 @@ try
     // ───────────── REGISTER SERVICES ─────────────
     builder.Services.AddHttpClient("ai_provider", c => c.Timeout = TimeSpan.FromSeconds(30));
     builder.Services.AddSingleton<IEncryptionService, AesGcmEncryptionService>();
+    builder.Services.AddSingleton<IFileStorageService, LocalFileStorageService>();
+    builder.Services.AddSingleton<IReportRenderer, ReportRenderer>();
+    builder.Services.AddSingleton<IOtpDeliveryService>(sp =>
+    {
+        var cfg = sp.GetRequiredService<IConfiguration>();
+        if (!string.IsNullOrWhiteSpace(cfg["Smtp:Host"]) && !string.IsNullOrWhiteSpace(cfg["Smtp:From"]))
+            return new SmtpOtpDeliveryService(cfg, sp.GetRequiredService<ILogger<SmtpOtpDeliveryService>>());
+        return new LoggingOtpDeliveryService(sp.GetRequiredService<ILogger<LoggingOtpDeliveryService>>(), sp.GetRequiredService<IHostEnvironment>());
+    });
+    builder.Services.AddHostedService<MatviewRefreshHostedService>();
     builder.Services.AddSingleton<IAiInterviewProvider>(sp =>
     {
         var cfg = sp.GetRequiredService<IConfiguration>();
@@ -218,7 +246,10 @@ try
     });
 
     // ───────────── CONTROLLERS & SWAGGER ─────────────
-    builder.Services.AddControllers()
+    builder.Services.AddControllers(options =>
+        {
+            options.Filters.Add<ValidationActionFilter>();
+        })
         .AddJsonOptions(options =>
         {
             // Consistent JSON formatting across all responses
@@ -237,11 +268,16 @@ try
     {
         options.SwaggerDoc("v1", new OpenApiInfo
         {
-            Title = "MyApi",
+            Title = "NRP MyApi",
             Version = "v1",
-            Description = "Production-ready .NET Web API with JWT Authentication, " +
-                          "Rate Limiting, Account Lockout, and Refresh Token Rotation"
+            Description = "National Reading Project v5.0 REST API — JWT Auth + TOTP MFA, " +
+                          "PostgreSQL FORCE RLS, Rate Limiting, Judging, Social, AI Simulator, and Sync"
         });
+
+        var xmlFile = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";
+        var xmlPath = Path.Combine(AppContext.BaseDirectory, xmlFile);
+        if (File.Exists(xmlPath))
+            options.IncludeXmlComments(xmlPath, includeControllerXmlComments: true);
 
         options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
         {
@@ -305,6 +341,9 @@ try
 
     // ───────────── MIDDLEWARE PIPELINE ─────────────
     // Order matters! Each middleware runs in this exact order.
+
+    // 0) Trusted reverse proxy headers (prevents X-Forwarded-For spoofing while keeping per-IP rate limiting accurate)
+    app.UseForwardedHeaders();
 
     // 1) Security headers on EVERY response
     app.UseMiddleware<SecurityHeadersMiddleware>();

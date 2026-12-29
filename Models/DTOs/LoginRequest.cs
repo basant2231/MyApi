@@ -14,4 +14,10 @@ public class LoginRequest
     [Required(ErrorMessage = "Password is required.")]
     [MaxLength(128, ErrorMessage = "Password must not exceed 128 characters.")]
     public string Password { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Optional 6-digit TOTP code when MFA is already known to be enabled.
+    /// </summary>
+    [MaxLength(6)]
+    public string? MfaCode { get; set; }
 }

@@ -9,7 +9,8 @@ using MyApi.Services;
 namespace MyApi.Controllers;
 
 [ApiController]
-[Route("api/[controller]")]
+[Route("api/complaints")]
+[Tags("Complaints")]
 [Authorize]
 [Produces("application/json")]
 public class ComplaintsController : ControllerBase
@@ -29,6 +30,7 @@ public class ComplaintsController : ControllerBase
     }
 
     [HttpPost]
+    [ProducesResponseType(typeof(ApiResponse<ComplaintResponse>), StatusCodes.Status201Created)]
     public async Task<IActionResult> Create([FromBody] CreateComplaintRequest request)
     {
         var validation = await _createValidator.ValidateAsync(request);
@@ -43,6 +45,7 @@ public class ComplaintsController : ControllerBase
     }
 
     [HttpGet("my")]
+    [ProducesResponseType(typeof(ApiResponse<List<ComplaintResponse>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetMy()
     {
         var userId = GetUserId();
@@ -51,6 +54,7 @@ public class ComplaintsController : ControllerBase
     }
 
     [HttpGet("{id:long}")]
+    [ProducesResponseType(typeof(ApiResponse<ComplaintResponse>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetById(long id)
     {
         var userId = GetUserId();
@@ -69,11 +73,13 @@ public class ComplaintsController : ControllerBase
 
     [Authorize(Policy = "RequireCoordinatorOrAdmin")]
     [HttpGet]
+    [ProducesResponseType(typeof(ApiResponse<List<ComplaintResponse>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetQueue([FromQuery] string? status = null, [FromQuery] string? priority = null)
         => Ok(ApiResponse<List<ComplaintResponse>>.Ok(await _service.GetQueueAsync(status, priority)));
 
     [Authorize(Policy = "RequireCoordinatorOrAdmin")]
     [HttpPatch("{id:long}/status")]
+    [ProducesResponseType(typeof(ApiResponse<ComplaintResponse>), StatusCodes.Status200OK)]
     public async Task<IActionResult> UpdateStatus(long id, [FromBody] UpdateComplaintStatusRequest request)
     {
         var validation = await _statusValidator.ValidateAsync(request);

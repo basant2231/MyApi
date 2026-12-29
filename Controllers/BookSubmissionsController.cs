@@ -10,6 +10,7 @@ namespace MyApi.Controllers;
 
 [ApiController]
 [Route("api/book-submissions")]
+[Tags("BookSubmissions")]
 [Authorize]
 [Produces("application/json")]
 public class BookSubmissionsController : ControllerBase
@@ -29,6 +30,7 @@ public class BookSubmissionsController : ControllerBase
     }
 
     [HttpPost]
+    [ProducesResponseType(typeof(ApiResponse<BookSubmissionResponse>), StatusCodes.Status201Created)]
     public async Task<IActionResult> Submit([FromBody] CreateBookSubmissionRequest request)
     {
         var validation = await _createValidator.ValidateAsync(request);
@@ -43,6 +45,7 @@ public class BookSubmissionsController : ControllerBase
     }
 
     [HttpGet("my")]
+    [ProducesResponseType(typeof(ApiResponse<List<BookSubmissionResponse>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetMy()
     {
         var userId = GetUserId();
@@ -52,11 +55,13 @@ public class BookSubmissionsController : ControllerBase
 
     [Authorize(Policy = "RequireCoordinatorOrAdmin")]
     [HttpGet]
+    [ProducesResponseType(typeof(ApiResponse<List<BookSubmissionResponse>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetQueue([FromQuery] string? status = null)
         => Ok(ApiResponse<List<BookSubmissionResponse>>.Ok(await _service.GetQueueAsync(status)));
 
     [Authorize(Policy = "RequireCoordinatorOrAdmin")]
     [HttpPatch("{id:long}/review")]
+    [ProducesResponseType(typeof(ApiResponse<BookSubmissionResponse>), StatusCodes.Status200OK)]
     public async Task<IActionResult> Review(long id, [FromBody] ReviewBookSubmissionRequest request)
     {
         var validation = await _reviewValidator.ValidateAsync(request);

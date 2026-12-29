@@ -1,25 +1,32 @@
 using System.Security.Claims;
-using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MyApi.Data;
 using MyApi.Models;
 using MyApi.Models.DTOs;
+using MyApi.Services;
 
 namespace MyApi.Controllers;
 
 [ApiController]
 [Route("api/coordinator")]
+[Tags("Coordinator")]
 [Authorize]
 [Produces("application/json")]
 public class CoordinatorController : ControllerBase
 {
     private readonly AppDbContext _db;
+    private readonly IReportRenderer _renderer;
 
-    public CoordinatorController(AppDbContext db) => _db = db;
+    public CoordinatorController(AppDbContext db, IReportRenderer renderer)
+    {
+        _db = db;
+        _renderer = renderer;
+    }
 
     [HttpGet("profile")]
+    [ProducesResponseType(typeof(ApiResponse<CoordinatorProfile>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetProfile()
     {
         var userId = GetUserId();
@@ -31,6 +38,7 @@ public class CoordinatorController : ControllerBase
     }
 
     [HttpPut("profile")]
+    [ProducesResponseType(typeof(ApiResponse<CoordinatorProfile>), StatusCodes.Status200OK)]
     public async Task<IActionResult> UpsertProfile([FromBody] UpsertCoordinatorProfileRequest request)
     {
         var userId = GetUserId();
@@ -67,6 +75,7 @@ public class CoordinatorController : ControllerBase
     }
 
     [HttpPost("verifications")]
+    [ProducesResponseType(typeof(ApiResponse<CoordinatorVerification>), StatusCodes.Status201Created)]
     public async Task<IActionResult> RequestVerification([FromBody] CreateCoordinatorVerificationRequest request)
     {
         var userId = GetUserId();
@@ -96,6 +105,7 @@ public class CoordinatorController : ControllerBase
     }
 
     [HttpGet("verifications/my")]
+    [ProducesResponseType(typeof(ApiResponse<List<CoordinatorVerification>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetMyVerifications()
     {
         var userId = GetUserId();
@@ -107,6 +117,7 @@ public class CoordinatorController : ControllerBase
 
     [Authorize(Policy = "RequireAdmin")]
     [HttpGet("verifications")]
+    [ProducesResponseType(typeof(ApiResponse<List<CoordinatorVerification>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> ListVerifications([FromQuery] string? status = null)
     {
         var q = _db.CoordinatorVerifications.AsNoTracking().AsQueryable();
@@ -116,6 +127,7 @@ public class CoordinatorController : ControllerBase
 
     [Authorize(Policy = "RequireAdmin")]
     [HttpPatch("verifications/{id:long}/review")]
+    [ProducesResponseType(typeof(ApiResponse<CoordinatorVerification>), StatusCodes.Status200OK)]
     public async Task<IActionResult> ReviewVerification(long id, [FromBody] ReviewCoordinatorVerificationRequest request)
     {
         var adminId = GetUserId();
@@ -136,6 +148,7 @@ public class CoordinatorController : ControllerBase
 
     [Authorize(Policy = "RequireAdmin")]
     [HttpPost("assignments")]
+    [ProducesResponseType(typeof(ApiResponse<CoordinatorAssignment>), StatusCodes.Status201Created)]
     public async Task<IActionResult> CreateAssignment([FromBody] CreateCoordinatorAssignmentRequest request)
     {
         var adminId = GetUserId();
@@ -164,18 +177,21 @@ public class CoordinatorController : ControllerBase
 
     [Authorize(Policy = "RequireCoordinatorOrAdmin")]
     [HttpGet("assignments")]
+    [ProducesResponseType(typeof(ApiResponse<List<CoordinatorAssignment>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetAssignments()
         => Ok(ApiResponse<List<CoordinatorAssignment>>.Ok(
             await _db.CoordinatorAssignments.AsNoTracking().OrderByDescending(a => a.CreatedAt).ToListAsync()));
 
     [Authorize(Policy = "RequireCoordinatorOrAdmin")]
     [HttpPost("reports")]
+    [ProducesResponseType(typeof(ApiResponse<ReportExport>), StatusCodes.Status201Created)]
     public async Task<IActionResult> CreateReport([FromBody] CreateReportExportRequest request)
     {
         var userId = GetUserId();
         if (userId is null) return Unauthorized(ApiResponse.Fail("Invalid token.", 401));
-        if (request.ExportFormat != "csv")
-            return BadRequest(ApiResponse.Fail("Only 'csv' export generation is currently implemented. Add a PDF/XLSX renderer before enabling other formats."));
+        var fmt = request.ExportFormat.Trim().ToLowerInvariant();
+        if (fmt is not ("csv" or "pdf" or "xlsx"))
+            return BadRequest(ApiResponse.Fail("ExportFormat must be 'csv', 'pdf', or 'xlsx'."));
 
         var export = new ReportExport
         {
@@ -183,7 +199,7 @@ public class CoordinatorController : ControllerBase
             SeasonId = request.SeasonId,
             GovernorateId = request.GovernorateId,
             ReportType = request.ReportType.Trim(),
-            ExportFormat = request.ExportFormat,
+            ExportFormat = fmt,
             Status = "completed",
             CompletedAt = DateTime.UtcNow,
             CreatedAt = DateTime.UtcNow
@@ -198,12 +214,15 @@ public class CoordinatorController : ControllerBase
 
     [Authorize(Policy = "RequireCoordinatorOrAdmin")]
     [HttpGet("reports")]
+    [ProducesResponseType(typeof(ApiResponse<List<ReportExport>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> ListReports()
         => Ok(ApiResponse<List<ReportExport>>.Ok(
             await _db.ReportExports.AsNoTracking().OrderByDescending(r => r.CreatedAt).ToListAsync()));
 
     [Authorize(Policy = "RequireCoordinatorOrAdmin")]
     [HttpGet("reports/{id:long}/download")]
+    [Produces("text/csv", "application/pdf", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
     public async Task<IActionResult> DownloadReport(long id)
     {
         var export = await _db.ReportExports.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id);
@@ -214,15 +233,9 @@ public class CoordinatorController : ControllerBase
             query = query.Where(g => g.GovernorateId == export.GovernorateId.Value);
 
         var rows = await query.OrderBy(g => g.Name).ToListAsync();
-        var sb = new StringBuilder();
-        sb.AppendLine("governorate_id,code,name,registered_participants,active_participants,books_submitted_total,winners_count,total_prizes_egp");
-        foreach (var r in rows)
-            sb.AppendLine($"{r.GovernorateId},{Csv(r.Code)},{Csv(r.Name)},{r.RegisteredParticipants},{r.ActiveParticipants},{r.BooksSubmittedTotal},{r.WinnersCount},{r.TotalPrizesEgp}");
-
-        return File(Encoding.UTF8.GetBytes(sb.ToString()), "text/csv; charset=utf-8", $"nrp-report-{export.Id}.csv");
+        var (bytes, contentType, ext) = _renderer.RenderGovernorateReport(rows, export.ExportFormat, export.ReportType);
+        return File(bytes, contentType, $"nrp-report-{export.Id}.{ext}");
     }
-
-    private static string Csv(string v) => $"\"{v.Replace("\"", "\"\"")}\"";
 
     private long? GetUserId()
     {

@@ -123,4 +123,24 @@ public class CoreTests
         Assert.False(reviewValidator.Validate(new ReviewBookSubmissionRequest { Decision = "rejected" }).IsValid);
         Assert.True(reviewValidator.Validate(new ReviewBookSubmissionRequest { Decision = "rejected", RejectionReason = "Blurry photo" }).IsValid);
     }
+
+    [Fact]
+    public void AuthResponse_And_MfaChallenge_SupportTwoStepFlow()
+    {
+        var pending = new AuthResponse
+        {
+            Username = "reader",
+            Email = "reader@example.com",
+            MfaRequired = true,
+            MfaChallengeId = 42,
+            MfaChallengeToken = "opaque-token",
+            MfaMethodType = "totp"
+        };
+
+        Assert.True(pending.MfaRequired);
+        Assert.Equal(string.Empty, pending.AccessToken);
+        Assert.Equal(string.Empty, pending.RefreshToken);
+        Assert.Equal(42, pending.MfaChallengeId);
+        Assert.Equal("totp", pending.MfaMethodType);
+    }
 }

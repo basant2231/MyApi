@@ -11,7 +11,10 @@ public class BookResponse
     public string? Description { get; set; }
     public string? Isbn { get; set; }
     public string? CoverImageUrl { get; set; }
+    public long? FullPdfAssetId { get; set; }
     public int? PageCount { get; set; }
+    public double? EstimatedHours { get; set; }
+    public string? DifficultyLevel { get; set; }
     public string? Genre { get; set; }
     public string? Language { get; set; }
     public DateTime? PublishedDate { get; set; }

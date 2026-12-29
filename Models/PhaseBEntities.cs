@@ -124,6 +124,8 @@ public class Governorate
     public string Name { get; set; } = string.Empty;
     public string? EconomicZone { get; set; }
     public string? Description { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }
 
 public class GovernoratePerformance
@@ -169,6 +171,10 @@ public class CompetitionSeason
     public int? TargetTotalParticipants { get; set; }
     public long? TargetTotalBooks { get; set; }
     public string Status { get; set; } = "draft";
+    public long? CreatedByUserId { get; set; }
+    public int Version { get; set; } = 1;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 
     public List<CompetitionStage> Stages { get; set; } = [];
     public List<CompetitionQuota> Quotas { get; set; } = [];
@@ -185,6 +191,7 @@ public class CompetitionCategory
     public int? MinAge { get; set; }
     public int? MaxAge { get; set; }
     public bool IsActive { get; set; } = true;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 
 public class CompetitionStage

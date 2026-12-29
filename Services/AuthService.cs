@@ -1,4 +1,6 @@
 using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using MyApi.Data;
 using MyApi.Models;
@@ -145,6 +147,53 @@ public class AuthService : IAuthService
             throw new UnauthorizedAccessException("Invalid email or password.");
         }
 
+        var verifiedMfa = await _db.MfaMethods
+            .Where(m => m.UserId == user.Id && m.IsVerified)
+            .OrderByDescending(m => m.IsPrimary)
+            .ThenBy(m => m.Id)
+            .FirstOrDefaultAsync();
+
+        if (verifiedMfa is not null)
+        {
+            if (string.IsNullOrWhiteSpace(request.MfaCode))
+            {
+                var challengeToken = GenerateOpaqueChallengeToken();
+                var challenge = new MfaChallenge
+                {
+                    UserId = user.Id,
+                    MfaMethodId = verifiedMfa.Id,
+                    OtpHash = _tokenService.HashToken(challengeToken),
+                    ExpiresAt = DateTime.UtcNow.AddMinutes(5),
+                    Attempts = 0,
+                    CreatedAt = DateTime.UtcNow
+                };
+                _db.MfaChallenges.Add(challenge);
+                await _db.SaveChangesAsync();
+                await _audit.LogAsync(user.Id, "LOGIN_MFA_CHALLENGE", "mfa_challenge", challenge.Id.ToString(),
+                    new { method = verifiedMfa.MethodType }, ipAddress, userAgent);
+                await tx.CommitAsync();
+
+                return new AuthResponse
+                {
+                    Username = user.Username,
+                    Email = user.Email,
+                    UserType = user.UserType,
+                    MfaRequired = true,
+                    MfaChallengeId = challenge.Id,
+                    MfaChallengeToken = challengeToken,
+                    MfaMethodType = verifiedMfa.MethodType
+                };
+            }
+
+            var secret = _encryption.Decrypt(verifiedMfa.SecretEncrypted);
+            if (!TotpHelper.VerifyCode(secret, request.MfaCode.Trim()))
+            {
+                await _audit.LogAsync(user.Id, "LOGIN_MFA_FAILED", "mfa_method", verifiedMfa.Id.ToString(), null, ipAddress, userAgent);
+                await tx.CommitAsync();
+                throw new UnauthorizedAccessException("Invalid MFA verification code.");
+            }
+        }
+
         user.FailedLoginAttempts = 0;
         user.LockoutEnd = null;
         user.LastActive = DateTime.UtcNow;
@@ -156,11 +205,70 @@ public class AuthService : IAuthService
         RemoveOldRefreshTokens(user);
 
         await _db.SaveChangesAsync();
-        await _audit.LogAsync(user.Id, "LOGIN_SUCCESS", "user", user.Id.ToString(), null, ipAddress, userAgent);
+        await _audit.LogAsync(user.Id, verifiedMfa is not null ? "LOGIN_SUCCESS_MFA" : "LOGIN_SUCCESS",
+            "user", user.Id.ToString(), null, ipAddress, userAgent);
         await tx.CommitAsync();
 
         var accessToken = _tokenService.GenerateAccessToken(user);
-        _logger.LogInformation("User {Username} logged in from IP {Ip}", user.Username, ipAddress);
+        _logger.LogInformation("User {Username} logged in from IP {Ip} (mfa={Mfa})", user.Username, ipAddress, verifiedMfa is not null);
+        return BuildAuthResponse(user, accessToken, refreshToken);
+    }
+
+    public async Task<AuthResponse> VerifyMfaLoginAsync(MfaLoginVerifyRequest request, string ipAddress, string? userAgent = null)
+    {
+        if (request.ChallengeId <= 0 || string.IsNullOrWhiteSpace(request.ChallengeToken) || string.IsNullOrWhiteSpace(request.Code))
+            throw new UnauthorizedAccessException("Challenge ID, challenge token, and 6-digit MFA code are required.");
+
+        await using var tx = await _db.Database.BeginTransactionAsync();
+        await EnableAuthFlowAsync();
+
+        var challenge = await _db.MfaChallenges.FirstOrDefaultAsync(c => c.Id == request.ChallengeId);
+        if (challenge is null || challenge.VerifiedAt.HasValue || challenge.ExpiresAt <= DateTime.UtcNow || challenge.Attempts >= 5)
+            throw new UnauthorizedAccessException("Invalid or expired MFA challenge.");
+
+        var providedHash = _tokenService.HashToken(request.ChallengeToken.Trim());
+        if (!FixedTimeEqualsHex(challenge.OtpHash, providedHash))
+        {
+            challenge.Attempts++;
+            await _db.SaveChangesAsync();
+            await _audit.LogAsync(challenge.UserId, "LOGIN_MFA_FAILED", "mfa_challenge", challenge.Id.ToString(),
+                new { reason = "bad_challenge_token" }, ipAddress, userAgent);
+            await tx.CommitAsync();
+            throw new UnauthorizedAccessException("Invalid or expired MFA challenge.");
+        }
+
+        var method = await _db.MfaMethods.FirstOrDefaultAsync(m => m.Id == challenge.MfaMethodId && m.IsVerified);
+        var user = await _db.Users.Include(u => u.RefreshTokens).FirstOrDefaultAsync(u => u.Id == challenge.UserId);
+        if (method is null || user is null || !user.IsActive || user.AccountStatus is "suspended" or "deactivated")
+            throw new UnauthorizedAccessException("Invalid or expired MFA challenge.");
+
+        var secret = _encryption.Decrypt(method.SecretEncrypted);
+        if (!TotpHelper.VerifyCode(secret, request.Code.Trim()))
+        {
+            challenge.Attempts++;
+            await _db.SaveChangesAsync();
+            await _audit.LogAsync(user.Id, "LOGIN_MFA_FAILED", "mfa_challenge", challenge.Id.ToString(),
+                new { attempts = challenge.Attempts }, ipAddress, userAgent);
+            await tx.CommitAsync();
+            throw new UnauthorizedAccessException("Invalid MFA verification code.");
+        }
+
+        challenge.VerifiedAt = DateTime.UtcNow;
+        user.FailedLoginAttempts = 0;
+        user.LockoutEnd = null;
+        user.LastActive = DateTime.UtcNow;
+        user.LastLoginIp = ParseIp(ipAddress);
+
+        var refreshToken = _tokenService.GenerateRefreshToken(ipAddress, userAgent);
+        user.RefreshTokens.Add(refreshToken);
+        EnforceSessionCap(user, ipAddress);
+        RemoveOldRefreshTokens(user);
+
+        await _db.SaveChangesAsync();
+        await _audit.LogAsync(user.Id, "LOGIN_SUCCESS_MFA", "user", user.Id.ToString(), null, ipAddress, userAgent);
+        await tx.CommitAsync();
+
+        var accessToken = _tokenService.GenerateAccessToken(user);
         return BuildAuthResponse(user, accessToken, refreshToken);
     }
 
@@ -259,23 +367,23 @@ public class AuthService : IAuthService
         var user = await _db.Users.FindAsync(userId)
             ?? throw new KeyNotFoundException("User not found.");
 
-        return new UserProfile
-        {
-            Id = user.Id,
-            Username = user.Username,
-            Email = user.Email,
-            UserType = user.UserType,
-            FullName = user.FullName,
-            PrimaryGovernorateId = user.PrimaryGovernorateId,
-            PrimaryInstitutionId = user.PrimaryInstitutionId,
-            EducationalStage = user.EducationalStage,
-            AcademicGrade = user.AcademicGrade,
-            DateOfBirth = user.DateOfBirth,
-            Points = user.Points,
-            TierLevel = user.TierLevel,
-            LevelNumber = user.LevelNumber,
-            CreatedAt = user.CreatedAt
-        };
+        return MapUserProfile(user);
+    }
+
+    public async Task<UserProfile> AcceptTermsAsync(long userId, string termsVersion, string ipAddress)
+    {
+        if (string.IsNullOrWhiteSpace(termsVersion) || termsVersion.Trim().Length > 20)
+            throw new InvalidOperationException("A valid termsVersion (1-20 chars) is required.");
+
+        var user = await _db.Users.FindAsync(userId)
+            ?? throw new KeyNotFoundException("User not found.");
+
+        user.TermsVersion = termsVersion.Trim();
+        user.TermsAcceptedAt = DateTime.UtcNow;
+        user.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        await _audit.LogAsync(userId, "TERMS_ACCEPTED", "user", userId.ToString(), new { user.TermsVersion }, ipAddress);
+        return MapUserProfile(user);
     }
 
     public async Task ChangePasswordAsync(long userId, ChangePasswordRequest request, string ipAddress)
@@ -403,4 +511,35 @@ public class AuthService : IAuthService
 
     private static IPAddress? ParseIp(string? ipAddress)
         => IPAddress.TryParse(ipAddress, out var parsed) ? parsed : null;
+
+    private static string GenerateOpaqueChallengeToken()
+        => Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    private static bool FixedTimeEqualsHex(string expected, string actual)
+        => CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(expected),
+            Encoding.UTF8.GetBytes(actual));
+
+    private static UserProfile MapUserProfile(User user) => new()
+    {
+        Id = user.Id,
+        Username = user.Username,
+        Email = user.Email,
+        UserType = user.UserType,
+        FullName = user.FullName,
+        Bio = user.Bio,
+        ProfilePictureId = user.ProfilePictureId,
+        PrimaryGovernorateId = user.PrimaryGovernorateId,
+        PrimaryInstitutionId = user.PrimaryInstitutionId,
+        EducationalStage = user.EducationalStage,
+        AcademicGrade = user.AcademicGrade,
+        DateOfBirth = user.DateOfBirth,
+        TermsAcceptedAt = user.TermsAcceptedAt,
+        TermsVersion = user.TermsVersion,
+        Points = user.Points,
+        TierLevel = user.TierLevel,
+        LevelNumber = user.LevelNumber,
+        CreatedAt = user.CreatedAt
+    };
 }

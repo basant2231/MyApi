@@ -25,3 +25,26 @@ public class CounterDiscrepancyRow
     public string CounterName { get; set; } = string.Empty;
     public long DriftedRows { get; set; }
 }
+
+public class MfaLoginVerifyRequest
+{
+    public long ChallengeId { get; set; }
+    public string ChallengeToken { get; set; } = string.Empty;
+    public string Code { get; set; } = string.Empty;
+}
+
+public class AcceptTermsRequest
+{
+    public string TermsVersion { get; set; } = string.Empty;
+}
+
+public class RevokedSessionsResponse
+{
+    public int RevokedSessions { get; set; }
+}
+
+public class ForgotPasswordAcceptedResponse
+{
+    public string Message { get; set; } = string.Empty;
+    public string? DevOtp { get; set; }
+}

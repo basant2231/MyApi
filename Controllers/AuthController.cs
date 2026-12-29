@@ -10,7 +10,8 @@ using MyApi.Services;
 namespace MyApi.Controllers;
 
 [ApiController]
-[Route("api/[controller]")]
+[Route("api/auth")]
+[Tags("Auth")]
 [Produces("application/json")]
 [EnableRateLimiting("auth")]
 public class AuthController : ControllerBase
@@ -39,6 +40,8 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("register")]
+    [ProducesResponseType(typeof(ApiResponse<AuthResponse>), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Register([FromBody] RegisterRequest request)
     {
         var validation = await _registerValidator.ValidateAsync(request);
@@ -57,6 +60,9 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("login")]
+    [ProducesResponseType(typeof(ApiResponse<AuthResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> Login([FromBody] LoginRequest request)
     {
         var validation = await _loginValidator.ValidateAsync(request);
@@ -66,7 +72,26 @@ public class AuthController : ControllerBase
         try
         {
             var response = await _authService.LoginAsync(request, GetIpAddress(), GetUserAgent());
-            return Ok(ApiResponse<AuthResponse>.Ok(response, "Login successful."));
+            var msg = response.MfaRequired
+                ? "MFA verification required. Submit the 6-digit TOTP code to /api/auth/login/mfa."
+                : "Login successful.";
+            return Ok(ApiResponse<AuthResponse>.Ok(response, msg));
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return Unauthorized(ApiResponse.Fail(ex.Message, 401));
+        }
+    }
+
+    [HttpPost("login/mfa")]
+    [ProducesResponseType(typeof(ApiResponse<AuthResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> VerifyMfaLogin([FromBody] MfaLoginVerifyRequest request)
+    {
+        try
+        {
+            var response = await _authService.VerifyMfaLoginAsync(request, GetIpAddress(), GetUserAgent());
+            return Ok(ApiResponse<AuthResponse>.Ok(response, "MFA verification successful."));
         }
         catch (UnauthorizedAccessException ex)
         {
@@ -75,6 +100,8 @@ public class AuthController : ControllerBase
     }
 
     [HttpPost("refresh-token")]
+    [ProducesResponseType(typeof(ApiResponse<AuthResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> RefreshToken([FromBody] RefreshTokenRequest request)
     {
         var validation = await _refreshTokenValidator.ValidateAsync(request);
@@ -94,6 +121,7 @@ public class AuthController : ControllerBase
 
     [Authorize]
     [HttpPost("logout")]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> Logout([FromBody] RefreshTokenRequest request)
     {
         var userId = GetUserId();
@@ -116,17 +144,19 @@ public class AuthController : ControllerBase
 
     [Authorize]
     [HttpPost("logout-all")]
+    [ProducesResponseType(typeof(ApiResponse<RevokedSessionsResponse>), StatusCodes.Status200OK)]
     public async Task<IActionResult> LogoutAll()
     {
         var userId = GetUserId();
         if (userId is null) return Unauthorized(ApiResponse.Fail("Invalid token.", 401));
 
         var revoked = await _authService.LogoutAllAsync(userId.Value, GetIpAddress());
-        return Ok(ApiResponse<object>.Ok(new { revokedSessions = revoked }, "All sessions terminated."));
+        return Ok(ApiResponse<RevokedSessionsResponse>.Ok(new RevokedSessionsResponse { RevokedSessions = revoked }, "All sessions terminated."));
     }
 
     [Authorize]
     [HttpGet("sessions")]
+    [ProducesResponseType(typeof(ApiResponse<List<ActiveSessionResponse>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetActiveSessions()
     {
         var userId = GetUserId();
@@ -138,6 +168,7 @@ public class AuthController : ControllerBase
 
     [Authorize]
     [HttpGet("profile")]
+    [ProducesResponseType(typeof(ApiResponse<UserProfile>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetProfile()
     {
         var userId = GetUserId();
@@ -155,6 +186,7 @@ public class AuthController : ControllerBase
 
     [Authorize]
     [HttpPost("change-password")]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest request)
     {
         var validation = await _changePasswordValidator.ValidateAsync(request);
@@ -181,6 +213,7 @@ public class AuthController : ControllerBase
 
     [Authorize]
     [HttpPut("nrp-code")]
+    [ProducesResponseType(typeof(ApiResponse<MaskedNrpCodeResponse>), StatusCodes.Status200OK)]
     public async Task<IActionResult> SetNrpCode([FromBody] SetNrpCodeRequest request)
     {
         var validation = await _nrpCodeValidator.ValidateAsync(request);
@@ -203,6 +236,7 @@ public class AuthController : ControllerBase
 
     [Authorize]
     [HttpGet("nrp-code")]
+    [ProducesResponseType(typeof(ApiResponse<MaskedNrpCodeResponse>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetMaskedNrpCode()
     {
         var userId = GetUserId();
@@ -210,6 +244,30 @@ public class AuthController : ControllerBase
 
         var result = await _authService.GetMaskedNrpCodeAsync(userId.Value, GetIpAddress());
         return Ok(ApiResponse<MaskedNrpCodeResponse>.Ok(result));
+    }
+
+    [Authorize]
+    [HttpPut("terms")]
+    [ProducesResponseType(typeof(ApiResponse<UserProfile>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> AcceptTerms([FromBody] AcceptTermsRequest request)
+    {
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized(ApiResponse.Fail("Invalid token.", 401));
+
+        try
+        {
+            var profile = await _authService.AcceptTermsAsync(userId.Value, request.TermsVersion, GetIpAddress());
+            return Ok(ApiResponse<UserProfile>.Ok(profile, "Terms acceptance recorded."));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(ApiResponse.Fail(ex.Message));
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound(ApiResponse.Fail("User not found.", 404));
+        }
     }
 
     private long? GetUserId()
@@ -222,12 +280,5 @@ public class AuthController : ControllerBase
         => Request.Headers.UserAgent.FirstOrDefault();
 
     private string GetIpAddress()
-    {
-        if (Request.Headers.TryGetValue("X-Forwarded-For", out var forwardedFor))
-        {
-            var ip = forwardedFor.FirstOrDefault()?.Split(',').FirstOrDefault()?.Trim();
-            if (!string.IsNullOrEmpty(ip)) return ip;
-        }
-        return HttpContext.Connection.RemoteIpAddress?.MapToIPv4().ToString() ?? "unknown";
-    }
+        => HttpContext.Connection.RemoteIpAddress?.MapToIPv4().ToString() ?? "unknown";
 }

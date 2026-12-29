@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -13,6 +14,7 @@ namespace MyApi.Controllers;
 
 [ApiController]
 [Route("api/auth")]
+[Tags("Auth")]
 [Produces("application/json")]
 [EnableRateLimiting("auth")]
 public class AccountSecurityController : ControllerBase
@@ -21,6 +23,7 @@ public class AccountSecurityController : ControllerBase
     private readonly ITokenService _tokenService;
     private readonly IEncryptionService _encryption;
     private readonly IAuditService _audit;
+    private readonly IOtpDeliveryService _otpDelivery;
     private readonly IHostEnvironment _env;
     private readonly ILogger<AccountSecurityController> _logger;
 
@@ -29,6 +32,7 @@ public class AccountSecurityController : ControllerBase
         ITokenService tokenService,
         IEncryptionService encryption,
         IAuditService audit,
+        IOtpDeliveryService otpDelivery,
         IHostEnvironment env,
         ILogger<AccountSecurityController> logger)
     {
@@ -36,6 +40,7 @@ public class AccountSecurityController : ControllerBase
         _tokenService = tokenService;
         _encryption = encryption;
         _audit = audit;
+        _otpDelivery = otpDelivery;
         _env = env;
         _logger = logger;
     }
@@ -45,6 +50,7 @@ public class AccountSecurityController : ControllerBase
     /// Never reveals whether an email exists. Email delivery integration replaces dev-only response field.
     /// </summary>
     [HttpPost("forgot-password")]
+    [ProducesResponseType(typeof(ApiResponse<ForgotPasswordAcceptedResponse>), StatusCodes.Status200OK)]
     public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Email))
@@ -70,19 +76,23 @@ public class AccountSecurityController : ControllerBase
             });
             await _db.SaveChangesAsync();
             await _audit.LogAsync(user.Id, "PASSWORD_RESET_REQUESTED", "user", user.Id.ToString(), null, GetIp());
+            await _otpDelivery.SendPasswordResetOtpAsync(email, otp, HttpContext.RequestAborted);
             if (_env.IsDevelopment()) devOtp = otp;
             _logger.LogInformation("Password reset OTP created for user {UserId}.", user.Id);
         }
 
         await tx.CommitAsync();
 
-        var payload = _env.IsDevelopment() && devOtp is not null
-            ? (object)new { message = "If the account exists, an OTP has been dispatched.", devOtp }
-            : new { message = "If the account exists, an OTP has been dispatched." };
-        return Ok(ApiResponse<object>.Ok(payload));
+        var response = new ForgotPasswordAcceptedResponse
+        {
+            Message = "If the account exists, an OTP has been dispatched.",
+            DevOtp = _env.IsDevelopment() ? devOtp : null
+        };
+        return Ok(ApiResponse<ForgotPasswordAcceptedResponse>.Ok(response));
     }
 
     [HttpPost("reset-password")]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Otp) ||
@@ -107,7 +117,9 @@ public class AccountSecurityController : ControllerBase
         if (token is null || token.Attempts >= 5)
             return BadRequest(ApiResponse.Fail("Invalid or expired OTP."));
 
-        if (!string.Equals(token.OtpHash, otpHash, StringComparison.Ordinal))
+        if (!CryptographicOperations.FixedTimeEquals(
+                Encoding.UTF8.GetBytes(token.OtpHash),
+                Encoding.UTF8.GetBytes(otpHash)))
         {
             token.Attempts++;
             await _db.SaveChangesAsync();
@@ -133,6 +145,7 @@ public class AccountSecurityController : ControllerBase
 
     [Authorize]
     [HttpPost("mfa/enroll")]
+    [ProducesResponseType(typeof(ApiResponse<MfaEnrollResponse>), StatusCodes.Status201Created)]
     public async Task<IActionResult> EnrollTotp()
     {
         var userId = GetUserId();
@@ -166,6 +179,7 @@ public class AccountSecurityController : ControllerBase
 
     [Authorize]
     [HttpPost("mfa/verify")]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> VerifyTotp([FromBody] VerifyMfaCodeRequest request)
     {
         var userId = GetUserId();
@@ -205,6 +219,7 @@ public class AccountSecurityController : ControllerBase
 
     [Authorize]
     [HttpGet("mfa/methods")]
+    [ProducesResponseType(typeof(ApiResponse<List<MfaMethodSummaryDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetMethods()
     {
         var userId = GetUserId();
@@ -212,13 +227,22 @@ public class AccountSecurityController : ControllerBase
 
         var methods = await _db.MfaMethods.AsNoTracking()
             .Where(m => m.UserId == userId.Value)
-            .Select(m => new { m.Id, m.MethodType, m.DestinationMasked, m.IsPrimary, m.IsVerified, m.CreatedAt })
+            .Select(m => new MfaMethodSummaryDto
+            {
+                Id = m.Id,
+                MethodType = m.MethodType,
+                DestinationMasked = m.DestinationMasked,
+                IsPrimary = m.IsPrimary,
+                IsVerified = m.IsVerified,
+                CreatedAt = m.CreatedAt
+            })
             .ToListAsync();
-        return Ok(ApiResponse<object>.Ok(methods));
+        return Ok(ApiResponse<List<MfaMethodSummaryDto>>.Ok(methods));
     }
 
     [Authorize]
     [HttpDelete("mfa/methods/{id:long}")]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> DeleteMethod(long id)
     {
         var userId = GetUserId();

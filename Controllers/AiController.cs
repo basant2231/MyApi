@@ -11,6 +11,7 @@ namespace MyApi.Controllers;
 
 [ApiController]
 [Route("api/ai")]
+[Tags("Ai")]
 [Authorize]
 [Produces("application/json")]
 public class AiController : ControllerBase
@@ -25,6 +26,7 @@ public class AiController : ControllerBase
     }
 
     [HttpPost("sessions")]
+    [ProducesResponseType(typeof(ApiResponse<AiSessionStartDto>), StatusCodes.Status201Created)]
     public async Task<IActionResult> StartSession([FromBody] StartAiSessionRequest request)
     {
         var userId = GetUserId();
@@ -75,10 +77,13 @@ public class AiController : ControllerBase
         }
         await _db.SaveChangesAsync();
 
-        return StatusCode(201, ApiResponse<object>.Created(new { session, questions }, "AI interview session started."));
+        return StatusCode(201, ApiResponse<AiSessionStartDto>.Created(
+            new AiSessionStartDto { Session = session, Questions = questions },
+            "AI interview session started."));
     }
 
     [HttpGet("sessions/my")]
+    [ProducesResponseType(typeof(ApiResponse<List<AiInterviewSession>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetMySessions()
     {
         var userId = GetUserId();
@@ -89,6 +94,7 @@ public class AiController : ControllerBase
     }
 
     [HttpGet("sessions/{id:long}")]
+    [ProducesResponseType(typeof(ApiResponse<AiSessionDetailDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetSession(long id)
     {
         var session = await _db.AiInterviewSessions.AsNoTracking().FirstOrDefaultAsync(s => s.Id == id);
@@ -102,10 +108,15 @@ public class AiController : ControllerBase
         var plan = eval is null ? null : await _db.AiImprovementPlans.AsNoTracking().FirstOrDefaultAsync(p => p.AiEvaluationId == eval.Id);
         var recs = plan is null ? [] : await _db.AiRecommendations.AsNoTracking().Where(r => r.PlanId == plan.Id).OrderBy(r => r.PriorityOrder).ToListAsync();
 
-        return Ok(ApiResponse<object>.Ok(new { session, questions, answers, messages, evaluation = eval, scores, improvementPlan = plan, recommendations = recs }));
+        return Ok(ApiResponse<AiSessionDetailDto>.Ok(new AiSessionDetailDto
+        {
+            Session = session, Questions = questions, Answers = answers, Messages = messages,
+            Evaluation = eval, Scores = scores, ImprovementPlan = plan, Recommendations = recs
+        }));
     }
 
     [HttpPost("sessions/{id:long}/answers")]
+    [ProducesResponseType(typeof(ApiResponse<AiInterviewAnswer>), StatusCodes.Status200OK)]
     public async Task<IActionResult> SubmitAnswer(long id, [FromBody] SubmitAiAnswerRequest request)
     {
         var session = await _db.AiInterviewSessions.FindAsync(id);
@@ -140,6 +151,7 @@ public class AiController : ControllerBase
     }
 
     [HttpPost("sessions/{id:long}/messages")]
+    [ProducesResponseType(typeof(ApiResponse<AiMessage>), StatusCodes.Status201Created)]
     public async Task<IActionResult> SendMessage(long id, [FromBody] SendAiMessageRequest request)
     {
         var userId = GetUserId();
@@ -164,6 +176,7 @@ public class AiController : ControllerBase
     }
 
     [HttpPost("sessions/{id:long}/evaluate")]
+    [ProducesResponseType(typeof(ApiResponse<AiEvaluationResultDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> EvaluateSession(long id)
     {
         var userId = GetUserId();
@@ -179,7 +192,24 @@ public class AiController : ControllerBase
         var answers = await _db.AiInterviewAnswers.AsNoTracking().Where(a => a.AiSessionId == id).ToListAsync();
         var pairs = questions.Select(q => (q.RubricDimension, answers.FirstOrDefault(a => a.QuestionId == q.Id)?.AnswerText ?? string.Empty)).ToList();
 
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         var result = await _ai.EvaluateAsync(bookTitle, pairs, HttpContext.RequestAborted);
+        sw.Stop();
+
+        _db.AiRequestLogs.Add(new AiRequestLog
+        {
+            UserId = userId.Value,
+            AiSessionId = id,
+            OperationType = "evaluate_session",
+            ModelProvider = result.Provider,
+            ModelName = result.ModelName,
+            ModelVersion = result.ModelVersion,
+            PromptTemplateVersion = result.PromptTemplateVersion,
+            AttemptNo = 1,
+            RequestStatus = "success",
+            LatencyMs = (int)sw.ElapsedMilliseconds,
+            CreatedAt = DateTime.UtcNow
+        });
 
         var prevLatest = await _db.AiEvaluations.Where(e => e.AiSessionId == id && e.IsLatest).ToListAsync();
         foreach (var old in prevLatest) old.IsLatest = false;
@@ -238,7 +268,10 @@ public class AiController : ControllerBase
         _db.AiRecommendations.AddRange(recEntities);
         await _db.SaveChangesAsync();
 
-        return Ok(ApiResponse<object>.Ok(new { evaluation = eval, scores = scoreEntities, improvementPlan = plan, recommendations = recEntities }, "Practice evaluation generated."));
+        return Ok(ApiResponse<AiEvaluationResultDto>.Ok(new AiEvaluationResultDto
+        {
+            Evaluation = eval, Scores = scoreEntities, ImprovementPlan = plan, Recommendations = recEntities
+        }, "Practice evaluation generated."));
     }
 
     private long? GetUserId()

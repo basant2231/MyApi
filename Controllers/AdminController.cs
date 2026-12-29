@@ -9,6 +9,7 @@ namespace MyApi.Controllers;
 
 [ApiController]
 [Route("api/admin")]
+[Tags("Admin")]
 [Authorize]
 [Produces("application/json")]
 public class AdminController : ControllerBase
@@ -22,18 +23,18 @@ public class AdminController : ControllerBase
     /// </summary>
     [Authorize(Policy = "RequireCoordinatorOrAdmin")]
     [HttpGet("counters/check")]
+    [ProducesResponseType(typeof(ApiResponse<List<CounterDiscrepancyRow>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> CheckCounters()
     {
         var rows = new List<CounterDiscrepancyRow>();
-        var conn = _db.Database.GetDbConnection();
-        var shouldClose = conn.State != System.Data.ConnectionState.Open;
-        if (shouldClose) await conn.OpenAsync();
+        await _db.Database.OpenConnectionAsync(HttpContext.RequestAborted);
         try
         {
+            var conn = _db.Database.GetDbConnection();
             await using var cmd = conn.CreateCommand();
             cmd.CommandText = "SELECT counter_name, drifted_rows FROM check_counter_discrepancies() ORDER BY counter_name;";
-            await using var reader = await cmd.ExecuteReaderAsync();
-            while (await reader.ReadAsync())
+            await using var reader = await cmd.ExecuteReaderAsync(HttpContext.RequestAborted);
+            while (await reader.ReadAsync(HttpContext.RequestAborted))
             {
                 rows.Add(new CounterDiscrepancyRow
                 {
@@ -44,7 +45,7 @@ public class AdminController : ControllerBase
         }
         finally
         {
-            if (shouldClose) await conn.CloseAsync();
+            await _db.Database.CloseConnectionAsync();
         }
 
         return Ok(ApiResponse<List<CounterDiscrepancyRow>>.Ok(rows));
@@ -55,6 +56,7 @@ public class AdminController : ControllerBase
     /// </summary>
     [Authorize(Policy = "RequireAdmin")]
     [HttpGet("audit-logs")]
+    [ProducesResponseType(typeof(ApiResponse<List<AuditLogListItemDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetAuditLogs([FromQuery] int limit = 50, [FromQuery] string? action = null)
     {
         limit = Math.Clamp(limit, 1, 200);
@@ -65,20 +67,20 @@ public class AdminController : ControllerBase
         var logs = await query
             .OrderByDescending(a => a.CreatedAt)
             .Take(limit)
-            .Select(a => new
+            .Select(a => new AuditLogListItemDto
             {
-                a.Id,
-                a.ActorUserId,
-                a.Action,
-                a.EntityType,
-                a.EntityId,
-                a.NewValues,
+                Id = a.Id,
+                ActorUserId = a.ActorUserId,
+                Action = a.Action,
+                EntityType = a.EntityType,
+                EntityId = a.EntityId,
+                NewValues = a.NewValues,
                 IpAddress = a.IpAddress != null ? a.IpAddress.ToString() : null,
-                a.UserAgent,
-                a.CreatedAt
+                UserAgent = a.UserAgent,
+                CreatedAt = a.CreatedAt
             })
             .ToListAsync();
 
-        return Ok(ApiResponse<object>.Ok(logs));
+        return Ok(ApiResponse<List<AuditLogListItemDto>>.Ok(logs));
     }
 }

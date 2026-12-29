@@ -3,16 +3,18 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MyApi.Data;
 using MyApi.Models;
+using MyApi.Services;
 
 namespace MyApi.Controllers;
 
 /// <summary>
-/// Validated multipart file uploads persisted locally under `App_Data/uploads/` (swap storage backend
-/// to S3 / Azure Blob for multi-instance production). Enforces allowlisted extensions, magic bytes,
-/// randomized filenames, and NRP 5 MB size cap.
+/// Validated multipart file uploads persisted through <see cref="IFileStorageService"/>
+/// (default local `App_Data/uploads/`; swap DI registration to S3 / Azure Blob for multi-instance hosting).
+/// Enforces allowlisted extensions, magic bytes, randomized filenames, and NRP 5 MB size cap.
 /// </summary>
 [ApiController]
 [Route("api/files")]
+[Tags("Files")]
 [Produces("application/json")]
 public class FilesController : ControllerBase
 {
@@ -28,19 +30,19 @@ public class FilesController : ControllerBase
     };
 
     private readonly AppDbContext _db;
-    private readonly string _uploadRoot;
+    private readonly IFileStorageService _storage;
 
-    public FilesController(AppDbContext db, IHostEnvironment env)
+    public FilesController(AppDbContext db, IFileStorageService storage)
     {
         _db = db;
-        _uploadRoot = Path.GetFullPath(Path.Combine(env.ContentRootPath, "App_Data", "uploads"));
-        Directory.CreateDirectory(_uploadRoot);
+        _storage = storage;
     }
 
     [Authorize]
     [HttpPost("upload")]
     [RequestSizeLimit(MaxUploadBytes)]
     [RequestFormLimits(MultipartBodyLengthLimit = MaxUploadBytes)]
+    [ProducesResponseType(typeof(ApiResponse<Asset>), StatusCodes.Status201Created)]
     public async Task<IActionResult> Upload(
         IFormFile file,
         [FromForm] string type = "other",
@@ -68,13 +70,9 @@ public class FilesController : ControllerBase
                 return BadRequest(ApiResponse.Fail("File contents do not match an allowed image or PDF format."));
 
             var storedName = $"{Guid.NewGuid():N}{ext}";
-            var destPath = Path.GetFullPath(Path.Combine(_uploadRoot, storedName));
-            if (!destPath.StartsWith(_uploadRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                return BadRequest(ApiResponse.Fail("Invalid destination path."));
-
-            await using (var fs = System.IO.File.Create(destPath))
+            await using (var uploadStream = file.OpenReadStream())
             {
-                await file.CopyToAsync(fs);
+                storedName = await _storage.SaveAsync(storedName, uploadStream, HttpContext.RequestAborted);
             }
 
             var asset = new Asset
@@ -98,6 +96,8 @@ public class FilesController : ControllerBase
     }
 
     [HttpGet("{id:long}/content")]
+    [Produces("application/octet-stream")]
+    [ProducesResponseType(typeof(PhysicalFileResult), StatusCodes.Status200OK)]
     public async Task<IActionResult> Download(long id)
     {
         var asset = await _db.Assets.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id);
@@ -111,13 +111,12 @@ public class FilesController : ControllerBase
         if (fileName is null)
             return NotFound(ApiResponse.Fail("File is not hosted locally.", 404));
 
-        var fullPath = Path.GetFullPath(Path.Combine(_uploadRoot, fileName));
-        if (!fullPath.StartsWith(_uploadRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-            || !System.IO.File.Exists(fullPath))
+        var stream = await _storage.OpenReadAsync(fileName, HttpContext.RequestAborted);
+        if (stream is null)
             return NotFound(ApiResponse.Fail("File content not found.", 404));
 
         Response.Headers.XContentTypeOptions = "nosniff";
-        return PhysicalFile(fullPath, asset.MimeType ?? "application/octet-stream");
+        return File(stream, asset.MimeType ?? "application/octet-stream");
     }
 
     public static string? DetectMimeFromMagicBytes(string extension, ReadOnlySpan<byte> header)

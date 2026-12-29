@@ -46,7 +46,10 @@ public class BookService : IBookService
             Description = request.Description?.Trim(),
             Isbn = string.IsNullOrWhiteSpace(request.Isbn) ? null : request.Isbn.Trim(),
             CoverAsset = coverAsset,
+            FullPdfAssetId = request.FullPdfAssetId,
             PageCount = request.PageCount,
+            EstimatedHours = request.EstimatedHours,
+            DifficultyLevel = NormalizeDifficulty(request.DifficultyLevel),
             Language = string.IsNullOrWhiteSpace(request.Language) ? "ar" : request.Language.Trim(),
             PublishedYear = request.PublishedDate?.Year,
             ApprovalStatus = isStaff ? "approved" : "pending_review",
@@ -161,6 +164,9 @@ public class BookService : IBookService
                 book.CoverAsset = new Asset { Url = request.CoverImageUrl.Trim(), Type = "cover", CreatedAt = DateTime.UtcNow };
         }
         if (request.PageCount.HasValue) book.PageCount = request.PageCount;
+        if (request.FullPdfAssetId.HasValue) book.FullPdfAssetId = request.FullPdfAssetId;
+        if (request.EstimatedHours.HasValue) book.EstimatedHours = request.EstimatedHours;
+        if (request.DifficultyLevel is not null) book.DifficultyLevel = NormalizeDifficulty(request.DifficultyLevel);
         if (request.Language is not null) book.Language = request.Language.Trim();
         if (request.PublishedDate.HasValue) book.PublishedYear = request.PublishedDate.Value.Year;
 
@@ -463,7 +469,10 @@ public class BookService : IBookService
             Description = book.Description,
             Isbn = book.Isbn,
             CoverImageUrl = book.CoverAsset?.Url,
+            FullPdfAssetId = book.FullPdfAssetId,
             PageCount = book.PageCount,
+            EstimatedHours = book.EstimatedHours,
+            DifficultyLevel = book.DifficultyLevel,
             Genre = firstCategory,
             Language = book.Language,
             PublishedDate = book.PublishedYear.HasValue
@@ -516,6 +525,15 @@ public class BookService : IBookService
 
     private static bool IsStaff(string? userType)
         => userType is "admin" or "coordinator";
+
+    private static string? NormalizeDifficulty(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var v = value.Trim().ToLowerInvariant();
+        if (v is not ("beginner" or "intermediate" or "advanced"))
+            throw new InvalidOperationException("DifficultyLevel must be 'beginner', 'intermediate', or 'advanced'.");
+        return v;
+    }
 
     private static string ToDbStatus(int status) => status switch
     {

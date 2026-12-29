@@ -83,6 +83,54 @@ public class AppDbContext : DbContext
     public DbSet<CoordinatorAssignment> CoordinatorAssignments => Set<CoordinatorAssignment>();
     public DbSet<ReportExport> ReportExports => Set<ReportExport>();
 
+    // Extended tables (34 — bringing coverage to 104/104 SQL tables)
+    public DbSet<EvaluationCommittee> EvaluationCommittees => Set<EvaluationCommittee>();
+    public DbSet<CommitteeMember> CommitteeMembers => Set<CommitteeMember>();
+    public DbSet<EvaluationRubric> EvaluationRubrics => Set<EvaluationRubric>();
+    public DbSet<EvaluationCriterion> EvaluationCriteria => Set<EvaluationCriterion>();
+    public DbSet<EvaluationAssignment> EvaluationAssignments => Set<EvaluationAssignment>();
+    public DbSet<Evaluation> Evaluations => Set<Evaluation>();
+    public DbSet<EvaluationScore> EvaluationScores => Set<EvaluationScore>();
+    public DbSet<CompetitionStageHistory> CompetitionStageHistories => Set<CompetitionStageHistory>();
+    public DbSet<CompetitionResult> CompetitionResults => Set<CompetitionResult>();
+    public DbSet<BookClub> BookClubs => Set<BookClub>();
+    public DbSet<ClubSession> ClubSessions => Set<ClubSession>();
+    public DbSet<UserClubMembership> UserClubMemberships => Set<UserClubMembership>();
+    public DbSet<Poll> Polls => Set<Poll>();
+    public DbSet<PollOption> PollOptions => Set<PollOption>();
+    public DbSet<PollVote> PollVotes => Set<PollVote>();
+    public DbSet<Tag> Tags => Set<Tag>();
+    public DbSet<PostTag> PostTags => Set<PostTag>();
+    public DbSet<SocialShare> SocialShares => Set<SocialShare>();
+    public DbSet<UserFollow> UserFollows => Set<UserFollow>();
+    public DbSet<BookExternalSync> BookExternalSyncs => Set<BookExternalSync>();
+    public DbSet<BookShelf> BookShelves => Set<BookShelf>();
+    public DbSet<ContentReport> ContentReports => Set<ContentReport>();
+    public DbSet<StreakRecoveryEvent> StreakRecoveryEvents => Set<StreakRecoveryEvent>();
+    public DbSet<LargeAsset> LargeAssets => Set<LargeAsset>();
+    public DbSet<AiRequestLog> AiRequestLogs => Set<AiRequestLog>();
+    public DbSet<AnalyticsEvent> AnalyticsEvents => Set<AnalyticsEvent>();
+    public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
+    public DbSet<BroadcastDeliveryAttempt> BroadcastDeliveryAttempts => Set<BroadcastDeliveryAttempt>();
+    public DbSet<OfflineChange> OfflineChanges => Set<OfflineChange>();
+    public DbSet<GovernorateStats> GovernorateStats => Set<GovernorateStats>();
+    public DbSet<MaintenanceLog> MaintenanceLogs => Set<MaintenanceLog>();
+    public DbSet<NotificationAudit> NotificationAudits => Set<NotificationAudit>();
+    public DbSet<RecommendationLog> RecommendationLogs => Set<RecommendationLog>();
+    public DbSet<SyncConflict> SyncConflicts => Set<SyncConflict>();
+
+    // Extended read-only views & materialized views (10 — bringing coverage to 11/11)
+    public DbSet<BookmarkViewRow> BookmarksView => Set<BookmarkViewRow>();
+    public DbSet<HighlightViewRow> HighlightsView => Set<HighlightViewRow>();
+    public DbSet<NoteViewRow> NotesView => Set<NoteViewRow>();
+    public DbSet<BookCatalogViewRow> BooksCatalogView => Set<BookCatalogViewRow>();
+    public DbSet<CommunityActivityViewRow> CommunityActivityView => Set<CommunityActivityViewRow>();
+    public DbSet<UserReadingStatsViewRow> UserReadingStatsView => Set<UserReadingStatsViewRow>();
+    public DbSet<UserReadingActivityMvRow> UserReadingActivityMv => Set<UserReadingActivityMvRow>();
+    public DbSet<SeasonCategoryRankingMvRow> SeasonCategoryRankingsMv => Set<SeasonCategoryRankingMvRow>();
+    public DbSet<EvaluationStatisticMvRow> EvaluationStatisticsMv => Set<EvaluationStatisticMvRow>();
+    public DbSet<HistoricalSeasonResultMvRow> HistoricalSeasonResultsMv => Set<HistoricalSeasonResultMvRow>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -98,12 +146,15 @@ public class AppDbContext : DbContext
             e.Property(x => x.FullName).HasColumnName("full_name").HasMaxLength(150);
             e.Property(x => x.Phone).HasColumnName("phone").HasMaxLength(30);
             e.Property(x => x.Bio).HasColumnName("bio");
+            e.Property(x => x.ProfilePictureId).HasColumnName("profile_picture_id");
             e.Property(x => x.UserType).HasColumnName("user_type").HasMaxLength(20).IsRequired();
             e.Property(x => x.PrimaryGovernorateId).HasColumnName("primary_governorate_id");
             e.Property(x => x.PrimaryInstitutionId).HasColumnName("primary_institution_id");
             e.Property(x => x.EducationalStage).HasColumnName("educational_stage").HasMaxLength(80);
             e.Property(x => x.AcademicGrade).HasColumnName("academic_grade").HasMaxLength(60);
             e.Property(x => x.DateOfBirth).HasColumnName("date_of_birth");
+            e.Property(x => x.TermsAcceptedAt).HasColumnName("terms_accepted_at");
+            e.Property(x => x.TermsVersion).HasColumnName("terms_version").HasMaxLength(20);
             e.Property(x => x.Points).HasColumnName("points");
             e.Property(x => x.TierLevel).HasColumnName("tier_level").HasMaxLength(40).IsRequired();
             e.Property(x => x.LevelNumber).HasColumnName("level_number");
@@ -189,6 +240,8 @@ public class AppDbContext : DbContext
             e.Property(x => x.AltText).HasColumnName("alt_text");
             e.Property(x => x.MimeType).HasColumnName("mime_type").HasMaxLength(100);
             e.Property(x => x.FileSizeBytes).HasColumnName("file_size_bytes");
+            e.Property(x => x.Width).HasColumnName("width");
+            e.Property(x => x.Height).HasColumnName("height");
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
         });
 
@@ -198,6 +251,10 @@ public class AppDbContext : DbContext
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
             e.Property(x => x.Name).HasColumnName("name").HasMaxLength(150).IsRequired();
+            e.Property(x => x.Bio).HasColumnName("bio");
+            e.Property(x => x.BirthDate).HasColumnName("birth_date");
+            e.Property(x => x.Nationality).HasColumnName("nationality").HasMaxLength(80);
+            e.Property(x => x.ProfilePictureId).HasColumnName("profile_picture_id");
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
             e.HasIndex(x => x.Name).IsUnique();
@@ -233,12 +290,15 @@ public class AppDbContext : DbContext
             e.Property(x => x.AuthorId).HasColumnName("author_id");
             e.Property(x => x.Isbn).HasColumnName("isbn").HasMaxLength(17);
             e.Property(x => x.CoverAssetId).HasColumnName("cover_asset_id");
+            e.Property(x => x.FullPdfAssetId).HasColumnName("full_pdf_asset_id");
             e.Property(x => x.Publisher).HasColumnName("publisher").HasMaxLength(150);
             e.Property(x => x.PublishedYear).HasColumnName("published_year");
             e.Property(x => x.Language).HasColumnName("language").HasMaxLength(30).IsRequired();
             e.Property(x => x.IsRtl).HasColumnName("is_rtl");
             e.Property(x => x.AverageRating).HasColumnName("average_rating");
             e.Property(x => x.PageCount).HasColumnName("page_count");
+            e.Property(x => x.EstimatedHours).HasColumnName("estimated_hours");
+            e.Property(x => x.DifficultyLevel).HasColumnName("difficulty_level").HasMaxLength(40);
             e.Property(x => x.Description).HasColumnName("description").HasMaxLength(2000);
             e.Property(x => x.Priority).HasColumnName("priority");
             e.Property(x => x.ApprovalStatus).HasColumnName("approval_status").HasMaxLength(20).IsRequired();
@@ -319,11 +379,16 @@ public class AppDbContext : DbContext
             e.HasKey(x => new { x.UserId, x.BookId });
             e.Property(x => x.UserId).HasColumnName("user_id");
             e.Property(x => x.BookId).HasColumnName("book_id");
+            e.Property(x => x.ShelfId).HasColumnName("shelf_id");
             e.Property(x => x.OwnsCopy).HasColumnName("owns_copy");
             e.Property(x => x.ReadStatus).HasColumnName("read_status").HasMaxLength(20).IsRequired();
             e.Property(x => x.StartDate).HasColumnName("start_date");
             e.Property(x => x.EndDate).HasColumnName("end_date");
             e.Property(x => x.DisplayOrder).HasColumnName("display_order");
+            e.Property(x => x.SyncStatus).HasColumnName("sync_status").HasMaxLength(20).IsRequired();
+            e.Property(x => x.LastSyncAttempt).HasColumnName("last_sync_attempt");
+            e.Property(x => x.Version).HasColumnName("version");
+            e.Property(x => x.ConflictVersion).HasColumnName("conflict_version");
             e.Property(x => x.IsDeleted).HasColumnName("is_deleted");
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
@@ -351,6 +416,11 @@ public class AppDbContext : DbContext
             e.Property(x => x.EndTime).HasColumnName("end_time");
             e.Property(x => x.LastPage).HasColumnName("last_page");
             e.Property(x => x.PagesReadInSession).HasColumnName("pages_read_in_session");
+            e.Property(x => x.SyncStatus).HasColumnName("sync_status").HasMaxLength(20).IsRequired();
+            e.Property(x => x.LastSyncedAt).HasColumnName("last_synced_at");
+            e.Property(x => x.LastSyncAttempt).HasColumnName("last_sync_attempt");
+            e.Property(x => x.Version).HasColumnName("version");
+            e.Property(x => x.ConflictVersion).HasColumnName("conflict_version");
             e.Property(x => x.IsDeleted).HasColumnName("is_deleted");
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
 
@@ -370,6 +440,8 @@ public class AppDbContext : DbContext
             e.Property(x => x.Rating).HasColumnName("rating");
             e.Property(x => x.Content).HasColumnName("content").IsRequired();
             e.Property(x => x.WouldRecommend).HasColumnName("would_recommend");
+            e.Property(x => x.MoodTag).HasColumnName("mood_tag").HasMaxLength(50);
+            e.Property(x => x.DifficultyLevel).HasColumnName("difficulty_level").HasMaxLength(50);
             e.Property(x => x.IsSpoiler).HasColumnName("is_spoiler");
             e.Property(x => x.IsDeleted).HasColumnName("is_deleted");
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
@@ -398,6 +470,11 @@ public class AppDbContext : DbContext
             e.Property(x => x.PageNumber).HasColumnName("page_number");
             e.Property(x => x.AnnotationType).HasColumnName("annotation_type").HasMaxLength(20).IsRequired();
             e.Property(x => x.Text).HasColumnName("text");
+            e.Property(x => x.Color).HasColumnName("color").HasMaxLength(32);
+            e.Property(x => x.SyncStatus).HasColumnName("sync_status").HasMaxLength(20).IsRequired();
+            e.Property(x => x.LastSyncAttempt).HasColumnName("last_sync_attempt");
+            e.Property(x => x.Version).HasColumnName("version");
+            e.Property(x => x.ConflictVersion).HasColumnName("conflict_version");
             e.Property(x => x.IsDeleted).HasColumnName("is_deleted");
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
@@ -524,6 +601,8 @@ public class AppDbContext : DbContext
             e.Property(x => x.Name).HasColumnName("name").HasMaxLength(80).IsRequired();
             e.Property(x => x.EconomicZone).HasColumnName("economic_zone").HasMaxLength(60);
             e.Property(x => x.Description).HasColumnName("description");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
         });
 
         modelBuilder.Entity<GovernoratePerformance>(e =>
@@ -572,6 +651,10 @@ public class AppDbContext : DbContext
             e.Property(x => x.TargetTotalParticipants).HasColumnName("target_total_participants");
             e.Property(x => x.TargetTotalBooks).HasColumnName("target_total_books");
             e.Property(x => x.Status).HasColumnName("status").HasMaxLength(30).IsRequired();
+            e.Property(x => x.CreatedByUserId).HasColumnName("created_by_user_id");
+            e.Property(x => x.Version).HasColumnName("version");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
             e.HasMany(x => x.Stages).WithOne().HasForeignKey(s => s.SeasonId);
             e.HasMany(x => x.Quotas).WithOne().HasForeignKey(q => q.SeasonId);
         });
@@ -589,6 +672,7 @@ public class AppDbContext : DbContext
             e.Property(x => x.MinAge).HasColumnName("min_age");
             e.Property(x => x.MaxAge).HasColumnName("max_age");
             e.Property(x => x.IsActive).HasColumnName("is_active");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
         });
 
         modelBuilder.Entity<CompetitionStage>(e =>
@@ -639,5 +723,6 @@ public class AppDbContext : DbContext
         });
 
         modelBuilder.ApplyPhaseCConfiguration();
+        modelBuilder.ApplyExtendedConfiguration();
     }
 }

@@ -13,4 +13,8 @@ public class AuthResponse
     public string UserType { get; set; } = "participant";
     public DateTime AccessTokenExpiresAt { get; set; }
     public DateTime RefreshTokenExpiresAt { get; set; }
+    public bool MfaRequired { get; set; }
+    public long? MfaChallengeId { get; set; }
+    public string? MfaChallengeToken { get; set; }
+    public string? MfaMethodType { get; set; }
 }

@@ -1,0 +1,209 @@
+using System.IO.Compression;
+using System.Text;
+using FluentValidation;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Abstractions;
+using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
+using MyApi.Middleware;
+using MyApi.Models;
+using MyApi.Models.DTOs;
+using MyApi.Services;
+using MyApi.Validators;
+using Xunit;
+
+namespace MyApi.Tests;
+
+public class ExtendedTests
+{
+    private sealed class FakeHostEnv(string root) : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = Environments.Development;
+        public string ApplicationName { get; set; } = "MyApi.Tests";
+        public string ContentRootPath { get; set; } = root;
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+    }
+
+    [Fact]
+    public void ReportRenderer_GeneratesValidCsvPdfAndXlsx()
+    {
+        var renderer = new ReportRenderer();
+        var rows = new List<GovernoratePerformance>
+        {
+            new()
+            {
+                GovernorateId = 1,
+                Code = "CAI",
+                Name = "Cairo & \"East\"",
+                RegisteredParticipants = 120,
+                ActiveParticipants = 95,
+                BooksSubmittedTotal = 340,
+                WinnersCount = 4,
+                TotalPrizesEgp = 150000
+            }
+        };
+
+        var (csvBytes, csvType, csvExt) = renderer.RenderGovernorateReport(rows, "csv", "Summary");
+        Assert.Equal("csv", csvExt);
+        Assert.StartsWith("text/csv", csvType);
+        var csv = Encoding.UTF8.GetString(csvBytes);
+        Assert.Contains("governorate_id,code,name", csv);
+        Assert.Contains("\"Cairo & \"\"East\"\"\"", csv);
+
+        var (pdfBytes, pdfType, pdfExt) = renderer.RenderGovernorateReport(rows, "pdf", "Summary");
+        Assert.Equal("pdf", pdfExt);
+        Assert.Equal("application/pdf", pdfType);
+        var pdf = Encoding.ASCII.GetString(pdfBytes);
+        Assert.StartsWith("%PDF-1.4", pdf);
+        Assert.Contains("xref", pdf);
+        Assert.EndsWith("%%EOF\n", pdf);
+
+        var (xlsxBytes, xlsxType, xlsxExt) = renderer.RenderGovernorateReport(rows, "xlsx", "Summary");
+        Assert.Equal("xlsx", xlsxExt);
+        Assert.Contains("spreadsheetml", xlsxType);
+        using var ms = new MemoryStream(xlsxBytes);
+        using var zip = new ZipArchive(ms, ZipArchiveMode.Read);
+        Assert.NotNull(zip.GetEntry("[Content_Types].xml"));
+        Assert.NotNull(zip.GetEntry("xl/workbook.xml"));
+        var sheetEntry = zip.GetEntry("xl/worksheets/sheet1.xml");
+        Assert.NotNull(sheetEntry);
+        using var sr = new StreamReader(sheetEntry.Open());
+        var sheetXml = sr.ReadToEnd();
+        Assert.Contains("Cairo &amp; &quot;East&quot;", sheetXml);
+        Assert.Contains("<v>150000</v>", sheetXml);
+
+        Assert.Throws<InvalidOperationException>(() => renderer.RenderGovernorateReport(rows, "docx", "Summary"));
+    }
+
+    [Fact]
+    public async Task LocalFileStorageService_RoundTrips_AndBlocksTraversal()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"nrp_storage_test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            var storage = new LocalFileStorageService(new FakeHostEnv(tempRoot));
+            var payload = "hello-nrp-storage"u8.ToArray();
+
+            await using (var ms = new MemoryStream(payload))
+            {
+                var saved = await storage.SaveAsync("sample.txt", ms);
+                Assert.Equal("sample.txt", saved);
+            }
+
+            await using (var readStream = await storage.OpenReadAsync("sample.txt"))
+            {
+                Assert.NotNull(readStream);
+                using var copy = new MemoryStream();
+                await readStream.CopyToAsync(copy);
+                Assert.Equal(payload, copy.ToArray());
+            }
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => storage.SaveAsync("../escape.txt", new MemoryStream(payload)));
+            Assert.Null(await storage.OpenReadAsync("../escape.txt"));
+            Assert.Null(await storage.OpenReadAsync("sub/file.txt"));
+            Assert.Null(await storage.OpenReadAsync("missing.txt"));
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void SmtpOtpDeliveryService_DetectsConfiguration()
+    {
+        var empty = new ConfigurationBuilder().Build();
+        var configured = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Smtp:Host"] = "smtp.example.com",
+            ["Smtp:From"] = "noreply@example.com"
+        }).Build();
+
+        Assert.False(new SmtpOtpDeliveryService(empty, NullLogger<SmtpOtpDeliveryService>.Instance).IsConfigured);
+        Assert.True(new SmtpOtpDeliveryService(configured, NullLogger<SmtpOtpDeliveryService>.Instance).IsConfigured);
+    }
+
+    [Fact]
+    public void ExtendedValidators_EnforceSchemaRules()
+    {
+        Assert.False(new MfaLoginVerifyRequestValidator().Validate(new MfaLoginVerifyRequest { ChallengeId = 0, ChallengeToken = "", Code = "12ab" }).IsValid);
+        Assert.True(new MfaLoginVerifyRequestValidator().Validate(new MfaLoginVerifyRequest { ChallengeId = 1, ChallengeToken = "tok", Code = "123456" }).IsValid);
+
+        Assert.False(new AcceptTermsRequestValidator().Validate(new AcceptTermsRequest { TermsVersion = "" }).IsValid);
+        Assert.True(new AcceptTermsRequestValidator().Validate(new AcceptTermsRequest { TermsVersion = "v1.0" }).IsValid);
+
+        Assert.False(new CreateAnnotationRequestValidator().Validate(new CreateAnnotationRequest { BookId = 1, PageNumber = 0, AnnotationType = "bad" }).IsValid);
+        Assert.True(new CreateAnnotationRequestValidator().Validate(new CreateAnnotationRequest { BookId = 1, PageNumber = 5, AnnotationType = "highlight", Color = "#FFD54F" }).IsValid);
+
+        Assert.False(new CreateReviewRequestValidator().Validate(new CreateReviewRequest { Rating = 6, Content = "" }).IsValid);
+        Assert.True(new CreateReviewRequestValidator().Validate(new CreateReviewRequest { Rating = 5, Content = "Excellent book" }).IsValid);
+
+        Assert.False(new CreateRubricRequestValidator().Validate(new CreateRubricRequest { SeasonId = 1, CategoryId = 1, StageId = 1, Name = "R", MaxTotalScore = 100, PassingScore = 120 }).IsValid);
+        Assert.True(new CreateRubricRequestValidator().Validate(new CreateRubricRequest { SeasonId = 1, CategoryId = 1, StageId = 1, Name = "R", MaxTotalScore = 100, PassingScore = 60 }).IsValid);
+
+        Assert.False(new CreatePollRequestValidator().Validate(new CreatePollRequest { Question = "Book?", Options = [new() { OptionText = "Only one" }] }).IsValid);
+        Assert.True(new CreatePollRequestValidator().Validate(new CreatePollRequest { Question = "Book?", Options = [new() { OptionText = "A" }, new() { OptionText = "B" }] }).IsValid);
+
+        Assert.False(new CreateContentReportRequestValidator().Validate(new CreateContentReportRequest { TargetType = "invalid", TargetId = 0, Reason = "" }).IsValid);
+        Assert.True(new CreateContentReportRequestValidator().Validate(new CreateContentReportRequest { TargetType = "post", TargetId = 10, Reason = "Spam" }).IsValid);
+
+        Assert.False(new UpdateGovernorateLegacyStatsRequestValidator().Validate(new UpdateGovernorateLegacyStatsRequest { CompletionRate = 101 }).IsValid);
+        Assert.True(new UpdateGovernorateLegacyStatsRequestValidator().Validate(new UpdateGovernorateLegacyStatsRequest { CompletionRate = 82.5 }).IsValid);
+
+        Assert.False(new RecoverStreakRequestValidator().Validate(new RecoverStreakRequest { RecoveryReason = "free" }).IsValid);
+        Assert.True(new RecoverStreakRequestValidator().Validate(new RecoverStreakRequest { RecoveryReason = "xp_spend" }).IsValid);
+    }
+
+    [Fact]
+    public async Task ValidationActionFilter_ShortCircuitsInvalidDto_AndPassesValidDto()
+    {
+        var services = new ServiceCollection();
+        services.AddValidatorsFromAssemblyContaining<CreateReviewRequestValidator>();
+        var sp = services.BuildServiceProvider();
+
+        var filter = new ValidationActionFilter();
+
+        var badHttp = new DefaultHttpContext { RequestServices = sp };
+        var badCtx = new ActionExecutingContext(
+            new ActionContext(badHttp, new RouteData(), new ActionDescriptor()),
+            [],
+            new Dictionary<string, object?> { ["request"] = new CreateReviewRequest { Rating = 9, Content = "" } },
+            controller: new object());
+
+        var nextCalled = false;
+        await filter.OnActionExecutionAsync(badCtx, () =>
+        {
+            nextCalled = true;
+            return Task.FromResult(new ActionExecutedContext(badCtx, [], new object()));
+        });
+
+        Assert.False(nextCalled);
+        var badResult = Assert.IsType<BadRequestObjectResult>(badCtx.Result);
+        var body = Assert.IsType<ApiResponse>(badResult.Value);
+        Assert.False(body.Success);
+        Assert.Equal(400, body.StatusCode);
+
+        var okHttp = new DefaultHttpContext { RequestServices = sp };
+        var okCtx = new ActionExecutingContext(
+            new ActionContext(okHttp, new RouteData(), new ActionDescriptor()),
+            [],
+            new Dictionary<string, object?> { ["request"] = new CreateReviewRequest { Rating = 4, Content = "Solid read" } },
+            controller: new object());
+
+        await filter.OnActionExecutionAsync(okCtx, () =>
+        {
+            nextCalled = true;
+            return Task.FromResult(new ActionExecutedContext(okCtx, [], new object()));
+        });
+
+        Assert.True(nextCalled);
+        Assert.Null(okCtx.Result);
+    }
+}

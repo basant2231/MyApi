@@ -27,7 +27,8 @@ namespace MyApi.Controllers;
 ///   GET    /api/books/my/library        → Get my reading library
 /// </summary>
 [ApiController]
-[Route("api/[controller]")]
+[Route("api/books")]
+[Tags("Books")]
 [Produces("application/json")]
 public class BooksController : ControllerBase
 {
