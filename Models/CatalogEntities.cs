@@ -9,6 +9,8 @@ public class Asset
     public string Url { get; set; } = string.Empty;
     public string Type { get; set; } = "cover";
     public string? AltText { get; set; }
+    public string? MimeType { get; set; }
+    public long? FileSizeBytes { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 

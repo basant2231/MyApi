@@ -45,6 +45,9 @@ project.lock.json
 # Logs
 logs/
 
+# Uploaded local assets
+App_Data/
+
 # Secrets (never commit these!)
 appsettings.Production.json
 

@@ -10,6 +10,11 @@ public class UserProfile
     public string Email { get; set; } = string.Empty;
     public string UserType { get; set; } = "participant";
     public string? FullName { get; set; }
+    public long? PrimaryGovernorateId { get; set; }
+    public long? PrimaryInstitutionId { get; set; }
+    public string? EducationalStage { get; set; }
+    public string? AcademicGrade { get; set; }
+    public DateOnly? DateOfBirth { get; set; }
     public int Points { get; set; }
     public string TierLevel { get; set; } = "beginner";
     public int LevelNumber { get; set; } = 1;

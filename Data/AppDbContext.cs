@@ -24,6 +24,64 @@ public class AppDbContext : DbContext
     public DbSet<ReadingSession> ReadingSessions => Set<ReadingSession>();
     public DbSet<BookReview> Reviews => Set<BookReview>();
     public DbSet<BookAnnotation> BookAnnotations => Set<BookAnnotation>();
+    public DbSet<UserFavoriteCategory> UserFavoriteCategories => Set<UserFavoriteCategory>();
+    public DbSet<BookComment> BookComments => Set<BookComment>();
+    public DbSet<BookSubmission> BookSubmissions => Set<BookSubmission>();
+    public DbSet<BookSubmissionAsset> BookSubmissionAssets => Set<BookSubmissionAsset>();
+    public DbSet<Complaint> Complaints => Set<Complaint>();
+    public DbSet<ComplaintUpdate> ComplaintUpdates => Set<ComplaintUpdate>();
+    public DbSet<Governorate> Governorates => Set<Governorate>();
+    public DbSet<GovernoratePerformance> GovernoratePerformances => Set<GovernoratePerformance>();
+    public DbSet<Faq> Faqs => Set<Faq>();
+    public DbSet<CompetitionSeason> CompetitionSeasons => Set<CompetitionSeason>();
+    public DbSet<CompetitionCategory> CompetitionCategories => Set<CompetitionCategory>();
+    public DbSet<CompetitionStage> CompetitionStages => Set<CompetitionStage>();
+    public DbSet<CompetitionQuota> CompetitionQuotas => Set<CompetitionQuota>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<InstitutionType> InstitutionTypes => Set<InstitutionType>();
+    public DbSet<EducationalAdministration> EducationalAdministrations => Set<EducationalAdministration>();
+    public DbSet<EducationalInstitution> EducationalInstitutions => Set<EducationalInstitution>();
+    public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
+    public DbSet<MfaMethod> MfaMethods => Set<MfaMethod>();
+    public DbSet<MfaChallenge> MfaChallenges => Set<MfaChallenge>();
+    public DbSet<CompetitionRegistration> CompetitionRegistrations => Set<CompetitionRegistration>();
+    public DbSet<CompetitionSubmission> CompetitionSubmissions => Set<CompetitionSubmission>();
+    public DbSet<CompetitionSubmissionItem> CompetitionSubmissionItems => Set<CompetitionSubmissionItem>();
+    public DbSet<CompetitionWinner> CompetitionWinners => Set<CompetitionWinner>();
+    public DbSet<CompetitionWinnerBook> CompetitionWinnerBooks => Set<CompetitionWinnerBook>();
+    public DbSet<Achievement> Achievements => Set<Achievement>();
+    public DbSet<AchievementRequirement> AchievementRequirements => Set<AchievementRequirement>();
+    public DbSet<UserAchievement> UserAchievements => Set<UserAchievement>();
+    public DbSet<ReadingChallenge> ReadingChallenges => Set<ReadingChallenge>();
+    public DbSet<UserChallenge> UserChallenges => Set<UserChallenge>();
+    public DbSet<UserDailyActivity> UserDailyActivities => Set<UserDailyActivity>();
+    public DbSet<UserStreak> UserStreaks => Set<UserStreak>();
+    public DbSet<PointTransaction> PointTransactions => Set<PointTransaction>();
+    public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<Conversation> Conversations => Set<Conversation>();
+    public DbSet<ConversationParticipant> ConversationParticipants => Set<ConversationParticipant>();
+    public DbSet<DirectMessage> DirectMessages => Set<DirectMessage>();
+    public DbSet<BroadcastCampaign> BroadcastCampaigns => Set<BroadcastCampaign>();
+    public DbSet<BroadcastRecipient> BroadcastRecipients => Set<BroadcastRecipient>();
+    public DbSet<Community> Communities => Set<Community>();
+    public DbSet<CommunityMember> CommunityMembers => Set<CommunityMember>();
+    public DbSet<CommunityPost> CommunityPosts => Set<CommunityPost>();
+    public DbSet<PostReaction> PostReactions => Set<PostReaction>();
+    public DbSet<DiscussionThread> DiscussionThreads => Set<DiscussionThread>();
+    public DbSet<ThreadVote> ThreadVotes => Set<ThreadVote>();
+    public DbSet<Quote> Quotes => Set<Quote>();
+    public DbSet<AiInterviewSession> AiInterviewSessions => Set<AiInterviewSession>();
+    public DbSet<AiInterviewQuestion> AiInterviewQuestions => Set<AiInterviewQuestion>();
+    public DbSet<AiInterviewAnswer> AiInterviewAnswers => Set<AiInterviewAnswer>();
+    public DbSet<AiMessage> AiMessages => Set<AiMessage>();
+    public DbSet<AiEvaluation> AiEvaluations => Set<AiEvaluation>();
+    public DbSet<AiEvaluationScore> AiEvaluationScores => Set<AiEvaluationScore>();
+    public DbSet<AiImprovementPlan> AiImprovementPlans => Set<AiImprovementPlan>();
+    public DbSet<AiRecommendation> AiRecommendations => Set<AiRecommendation>();
+    public DbSet<CoordinatorProfile> CoordinatorProfiles => Set<CoordinatorProfile>();
+    public DbSet<CoordinatorVerification> CoordinatorVerifications => Set<CoordinatorVerification>();
+    public DbSet<CoordinatorAssignment> CoordinatorAssignments => Set<CoordinatorAssignment>();
+    public DbSet<ReportExport> ReportExports => Set<ReportExport>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -43,9 +101,14 @@ public class AppDbContext : DbContext
             e.Property(x => x.UserType).HasColumnName("user_type").HasMaxLength(20).IsRequired();
             e.Property(x => x.PrimaryGovernorateId).HasColumnName("primary_governorate_id");
             e.Property(x => x.PrimaryInstitutionId).HasColumnName("primary_institution_id");
+            e.Property(x => x.EducationalStage).HasColumnName("educational_stage").HasMaxLength(80);
+            e.Property(x => x.AcademicGrade).HasColumnName("academic_grade").HasMaxLength(60);
+            e.Property(x => x.DateOfBirth).HasColumnName("date_of_birth");
             e.Property(x => x.Points).HasColumnName("points");
             e.Property(x => x.TierLevel).HasColumnName("tier_level").HasMaxLength(40).IsRequired();
             e.Property(x => x.LevelNumber).HasColumnName("level_number");
+            e.Property(x => x.NationalNrpCodeHash).HasColumnName("national_nrp_code_hash").HasMaxLength(64);
+            e.Property(x => x.NationalNrpCodeEncrypted).HasColumnName("national_nrp_code_encrypted");
             e.Property(x => x.AccountStatus).HasColumnName("account_status").HasMaxLength(30).IsRequired();
             e.Property(x => x.IsActive).HasColumnName("is_active");
             e.Property(x => x.FailedLoginAttempts).HasColumnName("failed_login_attempts");
@@ -77,10 +140,19 @@ public class AppDbContext : DbContext
             e.Property(x => x.UserId).HasColumnName("user_id");
             e.Property(x => x.Language).HasColumnName("language").HasMaxLength(10).IsRequired();
             e.Property(x => x.PushNotificationsEnabled).HasColumnName("push_notifications_enabled");
+            e.Property(x => x.StageQualificationAlerts).HasColumnName("stage_qualification_alerts");
+            e.Property(x => x.CoordinatorMessageAlerts).HasColumnName("coordinator_message_alerts");
+            e.Property(x => x.StreakAlerts).HasColumnName("streak_alerts");
+            e.Property(x => x.LibraryUpdateAlerts).HasColumnName("library_update_alerts");
+            e.Property(x => x.CommunityAlerts).HasColumnName("community_alerts");
+            e.Property(x => x.BroadcastAlerts).HasColumnName("broadcast_alerts");
             e.Property(x => x.ProfileVisibility).HasColumnName("profile_visibility").HasMaxLength(20).IsRequired();
             e.Property(x => x.ShowReadingActivity).HasColumnName("show_reading_activity");
             e.Property(x => x.ShowInLeaderboards).HasColumnName("show_in_leaderboards");
             e.Property(x => x.FontScale).HasColumnName("font_scale").HasPrecision(3, 2);
+            e.Property(x => x.ReduceMotion).HasColumnName("reduce_motion");
+            e.Property(x => x.HighContrastText).HasColumnName("high_contrast_text");
+            e.Property(x => x.ScreenReaderHints).HasColumnName("screen_reader_hints");
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
         });
@@ -115,6 +187,8 @@ public class AppDbContext : DbContext
             e.Property(x => x.Url).HasColumnName("url").IsRequired();
             e.Property(x => x.Type).HasColumnName("type").HasMaxLength(30).IsRequired();
             e.Property(x => x.AltText).HasColumnName("alt_text");
+            e.Property(x => x.MimeType).HasColumnName("mime_type").HasMaxLength(100);
+            e.Property(x => x.FileSizeBytes).HasColumnName("file_size_bytes");
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
         });
 
@@ -328,5 +402,242 @@ public class AppDbContext : DbContext
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
         });
+
+        modelBuilder.Entity<UserFavoriteCategory>(e =>
+        {
+            e.ToTable("user_favorite_categories");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.UserId).HasColumnName("user_id");
+            e.Property(x => x.CategoryId).HasColumnName("category_id");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.HasIndex(x => new { x.UserId, x.CategoryId }).IsUnique();
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Category).WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<BookComment>(e =>
+        {
+            e.ToTable("book_comments");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.BookId).HasColumnName("book_id");
+            e.Property(x => x.UserId).HasColumnName("user_id");
+            e.Property(x => x.ParentCommentId).HasColumnName("parent_comment_id");
+            e.Property(x => x.Content).HasColumnName("content").IsRequired();
+            e.Property(x => x.Status).HasColumnName("status").HasMaxLength(20).IsRequired();
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+            e.HasOne(x => x.Book).WithMany().HasForeignKey(x => x.BookId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.ParentComment).WithMany().HasForeignKey(x => x.ParentCommentId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<BookSubmission>(e =>
+        {
+            e.ToTable("book_submissions");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.UserId).HasColumnName("user_id");
+            e.Property(x => x.BookId).HasColumnName("book_id");
+            e.Property(x => x.Title).HasColumnName("title").HasMaxLength(200).IsRequired();
+            e.Property(x => x.AuthorName).HasColumnName("author_name").HasMaxLength(150).IsRequired();
+            e.Property(x => x.Publisher).HasColumnName("publisher").HasMaxLength(150);
+            e.Property(x => x.PublishedYear).HasColumnName("published_year");
+            e.Property(x => x.PageCount).HasColumnName("page_count");
+            e.Property(x => x.Summary).HasColumnName("summary").IsRequired();
+            e.Property(x => x.KeyInsights).HasColumnName("key_insights").IsRequired();
+            e.Property(x => x.SummaryWordCount).HasColumnName("summary_word_count");
+            e.Property(x => x.SubmissionStatus).HasColumnName("submission_status").HasMaxLength(20).IsRequired();
+            e.Property(x => x.SubmittedAt).HasColumnName("submitted_at");
+            e.Property(x => x.ReviewedBy).HasColumnName("reviewed_by");
+            e.Property(x => x.ReviewedAt).HasColumnName("reviewed_at");
+            e.Property(x => x.RejectionReason).HasColumnName("rejection_reason");
+            e.Property(x => x.Version).HasColumnName("version");
+            e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+            e.HasMany(x => x.Assets).WithOne(a => a.Submission).HasForeignKey(a => a.SubmissionId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<BookSubmissionAsset>(e =>
+        {
+            e.ToTable("book_submission_assets");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.SubmissionId).HasColumnName("submission_id");
+            e.Property(x => x.AssetId).HasColumnName("asset_id");
+            e.Property(x => x.AssetRole).HasColumnName("asset_role").HasMaxLength(30).IsRequired();
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.HasOne(x => x.Asset).WithMany().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<Complaint>(e =>
+        {
+            e.ToTable("complaints");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.TicketNumber).HasColumnName("ticket_number").HasMaxLength(40).IsRequired();
+            e.Property(x => x.UserId).HasColumnName("user_id");
+            e.Property(x => x.SeasonId).HasColumnName("season_id");
+            e.Property(x => x.ParentAppealComplaintId).HasColumnName("parent_appeal_complaint_id");
+            e.Property(x => x.ComplaintType).HasColumnName("complaint_type").HasMaxLength(80).IsRequired();
+            e.Property(x => x.Priority).HasColumnName("priority").HasMaxLength(20).IsRequired();
+            e.Property(x => x.Subject).HasColumnName("subject").HasMaxLength(250).IsRequired();
+            e.Property(x => x.Description).HasColumnName("description").IsRequired();
+            e.Property(x => x.AttachmentAssetId).HasColumnName("attachment_asset_id");
+            e.Property(x => x.ResolutionAttachmentAssetId).HasColumnName("resolution_attachment_asset_id");
+            e.Property(x => x.OfficialResolutionDecision).HasColumnName("official_resolution_decision");
+            e.Property(x => x.Status).HasColumnName("status").HasMaxLength(30).IsRequired();
+            e.Property(x => x.AssignedCoordinatorId).HasColumnName("assigned_coordinator_id");
+            e.Property(x => x.SlaDueAt).HasColumnName("sla_due_at");
+            e.Property(x => x.ResolvedAt).HasColumnName("resolved_at");
+            e.Property(x => x.Version).HasColumnName("version");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+            e.HasIndex(x => x.TicketNumber).IsUnique();
+            e.HasOne(x => x.AttachmentAsset).WithMany().HasForeignKey(x => x.AttachmentAssetId).OnDelete(DeleteBehavior.SetNull);
+            e.HasMany(x => x.Updates).WithOne(u => u.Complaint).HasForeignKey(u => u.ComplaintId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ComplaintUpdate>(e =>
+        {
+            e.ToTable("complaint_updates");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.ComplaintId).HasColumnName("complaint_id");
+            e.Property(x => x.AuthorUserId).HasColumnName("author_user_id");
+            e.Property(x => x.PreviousStatus).HasColumnName("previous_status").HasMaxLength(30);
+            e.Property(x => x.StatusSnapshot).HasColumnName("status_snapshot").HasMaxLength(30).IsRequired();
+            e.Property(x => x.PreviousAssignedCoordinatorId).HasColumnName("previous_assigned_coordinator_id");
+            e.Property(x => x.NewAssignedCoordinatorId).HasColumnName("new_assigned_coordinator_id");
+            e.Property(x => x.AttachmentAssetId).HasColumnName("attachment_asset_id");
+            e.Property(x => x.Message).HasColumnName("message").IsRequired();
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+        });
+
+        modelBuilder.Entity<Governorate>(e =>
+        {
+            e.ToTable("governorates_regions");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.Code).HasColumnName("code").HasMaxLength(16).IsRequired();
+            e.Property(x => x.SvgRegionId).HasColumnName("svg_region_id").HasMaxLength(32).IsRequired();
+            e.Property(x => x.Name).HasColumnName("name").HasMaxLength(80).IsRequired();
+            e.Property(x => x.EconomicZone).HasColumnName("economic_zone").HasMaxLength(60);
+            e.Property(x => x.Description).HasColumnName("description");
+        });
+
+        modelBuilder.Entity<GovernoratePerformance>(e =>
+        {
+            e.ToView("mv_governorate_competition_performance");
+            e.HasNoKey();
+            e.Property(x => x.GovernorateId).HasColumnName("governorate_id");
+            e.Property(x => x.Code).HasColumnName("code");
+            e.Property(x => x.Name).HasColumnName("name");
+            e.Property(x => x.RegisteredParticipants).HasColumnName("registered_participants");
+            e.Property(x => x.ActiveParticipants).HasColumnName("active_participants");
+            e.Property(x => x.BooksSubmittedTotal).HasColumnName("books_submitted_total");
+            e.Property(x => x.WinnersCount).HasColumnName("winners_count");
+            e.Property(x => x.TotalPrizesEgp).HasColumnName("total_prizes_egp");
+        });
+
+        modelBuilder.Entity<Faq>(e =>
+        {
+            e.ToTable("faqs");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.Category).HasColumnName("category").HasMaxLength(20).IsRequired();
+            e.Property(x => x.Question).HasColumnName("question").HasMaxLength(300).IsRequired();
+            e.Property(x => x.Answer).HasColumnName("answer").IsRequired();
+            e.Property(x => x.HelpfulYesCount).HasColumnName("helpful_yes_count");
+            e.Property(x => x.HelpfulNoCount).HasColumnName("helpful_no_count");
+            e.Property(x => x.SortOrder).HasColumnName("sort_order");
+            e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+        });
+
+        modelBuilder.Entity<CompetitionSeason>(e =>
+        {
+            e.ToTable("competition_seasons");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.Code).HasColumnName("code").HasMaxLength(40).IsRequired();
+            e.Property(x => x.Name).HasColumnName("name").HasMaxLength(150).IsRequired();
+            e.Property(x => x.Description).HasColumnName("description");
+            e.Property(x => x.StartDate).HasColumnName("start_date");
+            e.Property(x => x.EndDate).HasColumnName("end_date");
+            e.Property(x => x.RegistrationOpensAt).HasColumnName("registration_opens_at");
+            e.Property(x => x.RegistrationClosesAt).HasColumnName("registration_closes_at");
+            e.Property(x => x.LoggingDeadlineAt).HasColumnName("logging_deadline_at");
+            e.Property(x => x.SemiFinalsDeadlineAt).HasColumnName("semi_finals_deadline_at");
+            e.Property(x => x.FinalsDeadlineAt).HasColumnName("finals_deadline_at");
+            e.Property(x => x.TargetTotalParticipants).HasColumnName("target_total_participants");
+            e.Property(x => x.TargetTotalBooks).HasColumnName("target_total_books");
+            e.Property(x => x.Status).HasColumnName("status").HasMaxLength(30).IsRequired();
+            e.HasMany(x => x.Stages).WithOne().HasForeignKey(s => s.SeasonId);
+            e.HasMany(x => x.Quotas).WithOne().HasForeignKey(q => q.SeasonId);
+        });
+
+        modelBuilder.Entity<CompetitionCategory>(e =>
+        {
+            e.ToTable("competition_categories");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.Code).HasColumnName("code").HasMaxLength(40).IsRequired();
+            e.Property(x => x.NameAr).HasColumnName("name_ar").HasMaxLength(100).IsRequired();
+            e.Property(x => x.NameEn).HasColumnName("name_en").HasMaxLength(100).IsRequired();
+            e.Property(x => x.Description).HasColumnName("description");
+            e.Property(x => x.EligibilityRules).HasColumnName("eligibility_rules").IsRequired();
+            e.Property(x => x.MinAge).HasColumnName("min_age");
+            e.Property(x => x.MaxAge).HasColumnName("max_age");
+            e.Property(x => x.IsActive).HasColumnName("is_active");
+        });
+
+        modelBuilder.Entity<CompetitionStage>(e =>
+        {
+            e.ToTable("competition_stages");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.SeasonId).HasColumnName("season_id");
+            e.Property(x => x.StageOrder).HasColumnName("stage_order");
+            e.Property(x => x.StageCode).HasColumnName("stage_code").HasMaxLength(30).IsRequired();
+            e.Property(x => x.Name).HasColumnName("name").HasMaxLength(120).IsRequired();
+            e.Property(x => x.StartsAt).HasColumnName("starts_at");
+            e.Property(x => x.EndsAt).HasColumnName("ends_at");
+            e.Property(x => x.IsLocked).HasColumnName("is_locked");
+        });
+
+        modelBuilder.Entity<CompetitionQuota>(e =>
+        {
+            e.ToTable("competition_quotas");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.SeasonId).HasColumnName("season_id");
+            e.Property(x => x.CategoryId).HasColumnName("category_id");
+            e.Property(x => x.RequiredBooksCount).HasColumnName("required_books_count");
+            e.Property(x => x.RequiredPagesCount).HasColumnName("required_pages_count");
+            e.Property(x => x.MinSummaryWordCount).HasColumnName("min_summary_word_count");
+            e.Property(x => x.PrizeDiamondEgp).HasColumnName("prize_diamond_egp");
+            e.Property(x => x.PrizeGoldEgp).HasColumnName("prize_gold_egp");
+            e.Property(x => x.PrizeSilverEgp).HasColumnName("prize_silver_egp");
+            e.HasOne(x => x.Category).WithMany().HasForeignKey(x => x.CategoryId);
+        });
+
+        modelBuilder.Entity<AuditLog>(e =>
+        {
+            e.ToTable("audit_logs");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.ActorUserId).HasColumnName("actor_user_id");
+            e.Property(x => x.Action).HasColumnName("action").HasMaxLength(80).IsRequired();
+            e.Property(x => x.EntityType).HasColumnName("entity_type").HasMaxLength(60).IsRequired();
+            e.Property(x => x.EntityId).HasColumnName("entity_id").HasMaxLength(64).IsRequired();
+            e.Property(x => x.OldValues).HasColumnName("old_values").HasColumnType("jsonb");
+            e.Property(x => x.NewValues).HasColumnName("new_values").HasColumnType("jsonb");
+            e.Property(x => x.IpAddress).HasColumnName("ip_address");
+            e.Property(x => x.RequestId).HasColumnName("request_id").HasMaxLength(64);
+            e.Property(x => x.UserAgent).HasColumnName("user_agent").HasMaxLength(256);
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+        });
+
+        modelBuilder.ApplyPhaseCConfiguration();
     }
 }

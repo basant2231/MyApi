@@ -2,6 +2,7 @@ using System.Security.Claims;
 using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.OutputCaching;
 using MyApi.Models;
 using MyApi.Models.DTOs;
 using MyApi.Services;
@@ -98,6 +99,7 @@ public class BooksController : ControllerBase
     /// Get all available genres.
     /// </summary>
     [HttpGet("genres")]
+    [OutputCache(PolicyName = "PublicReference60s")]
     [ProducesResponseType(typeof(ApiResponse<List<string>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetGenres()
     {

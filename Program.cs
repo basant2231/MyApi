@@ -49,10 +49,18 @@ try
         throw new InvalidOperationException(
             "Jwt:Key must be configured with at least 32 characters via `dotnet user-secrets` or environment variables.");
 
+    var signingKeys = new List<SecurityKey>
+    {
+        new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey))
+    };
+    var previousJwtKey = builder.Configuration["Jwt:PreviousKey"];
+    if (!string.IsNullOrWhiteSpace(previousJwtKey) && previousJwtKey.Length >= 32)
+        signingKeys.Add(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(previousJwtKey)));
+
     builder.Services.AddHttpContextAccessor();
     builder.Services.AddSingleton<RlsDbConnectionInterceptor>();
     builder.Services.AddDbContext<AppDbContext>((sp, options) =>
-        options.UseNpgsql(connectionString)
+        options.UseNpgsql(connectionString, npgsql => npgsql.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery))
                .AddInterceptors(sp.GetRequiredService<RlsDbConnectionInterceptor>()));
 
     // ───────────── JWT AUTHENTICATION ─────────────
@@ -67,8 +75,7 @@ try
                 ValidateIssuerSigningKey = true,
                 ValidIssuer = builder.Configuration["Jwt:Issuer"],
                 ValidAudience = builder.Configuration["Jwt:Audience"],
-                IssuerSigningKey = new SymmetricSecurityKey(
-                    Encoding.UTF8.GetBytes(jwtKey)),
+                IssuerSigningKeys = signingKeys,
                 // Reduce clock skew from default 5 min to 30 seconds
                 ClockSkew = TimeSpan.FromSeconds(30)
             };
@@ -121,6 +128,12 @@ try
         .AddPolicy("RequireCoordinatorOrAdmin", p => p.RequireClaim("user_type", "admin", "coordinator"))
         .AddPolicy("RequireEvaluatorOrAdmin", p => p.RequireClaim("user_type", "admin", "evaluator"));
 
+    // Built-in in-process OutputCache for strictly public, non-user-specific reference endpoints
+    builder.Services.AddOutputCache(options =>
+    {
+        options.AddPolicy("PublicReference60s", p => p.Expire(TimeSpan.FromSeconds(60)));
+    });
+
     // ───────────── RATE LIMITING ─────────────
     // Prevents brute force attacks and API abuse
     builder.Services.AddRateLimiter(options =>
@@ -172,9 +185,27 @@ try
     });
 
     // ───────────── REGISTER SERVICES ─────────────
+    builder.Services.AddHttpClient("ai_provider", c => c.Timeout = TimeSpan.FromSeconds(30));
+    builder.Services.AddSingleton<IEncryptionService, AesGcmEncryptionService>();
+    builder.Services.AddSingleton<IAiInterviewProvider>(sp =>
+    {
+        var cfg = sp.GetRequiredService<IConfiguration>();
+        if (!string.IsNullOrWhiteSpace(cfg["Ai:Endpoint"]) && !string.IsNullOrWhiteSpace(cfg["Ai:ApiKey"]))
+        {
+            var http = sp.GetRequiredService<IHttpClientFactory>().CreateClient("ai_provider");
+            return new OpenAiCompatibleAiProvider(http, cfg, sp.GetRequiredService<ILogger<OpenAiCompatibleAiProvider>>());
+        }
+        return new StructuredLocalAiProvider();
+    });
+    builder.Services.AddScoped<IAuditService, AuditService>();
     builder.Services.AddScoped<ITokenService, TokenService>();
     builder.Services.AddScoped<IAuthService, AuthService>();
     builder.Services.AddScoped<IBookService, BookService>();
+    builder.Services.AddScoped<ICategoryService, CategoryService>();
+    builder.Services.AddScoped<ISettingsService, SettingsService>();
+    builder.Services.AddScoped<IBookCommentService, BookCommentService>();
+    builder.Services.AddScoped<IBookSubmissionService, BookSubmissionService>();
+    builder.Services.AddScoped<IComplaintService, ComplaintService>();
 
     // Register all FluentValidation validators from this assembly
     builder.Services.AddValidatorsFromAssemblyContaining<Program>();
@@ -306,8 +337,9 @@ try
     var corsPolicy = app.Environment.IsDevelopment() ? "Development" : "Production";
     app.UseCors(corsPolicy);
 
-    // 6) Rate limiting
+    // 6) Rate limiting + OutputCache (public endpoints only)
     app.UseRateLimiter();
+    app.UseOutputCache();
 
     // 7) Authentication & Authorization
     app.UseAuthentication();
