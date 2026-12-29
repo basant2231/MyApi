@@ -1,31 +1,39 @@
 namespace MyApi.Models;
 
 /// <summary>
-/// Book entity — the core of your book app.
-/// Each book belongs to the user who added it.
+/// Maps to PostgreSQL `books` table (NRP v5.0 catalog with approval workflow & priority).
 /// </summary>
 public class Book
 {
-    public int Id { get; set; }
+    public long Id { get; set; }
     public string Title { get; set; } = string.Empty;
-    public string Author { get; set; } = string.Empty;
-    public string? Description { get; set; }
+    public long? AuthorId { get; set; }
+    public Author? Author { get; set; }
     public string? Isbn { get; set; }
-    public string? CoverImageUrl { get; set; }
+    public long? CoverAssetId { get; set; }
+    public Asset? CoverAsset { get; set; }
+    public string? Publisher { get; set; }
+    public int? PublishedYear { get; set; }
+    public string Language { get; set; } = "ar";
+    public bool IsRtl { get; set; } = true;
+    public double? AverageRating { get; set; }
     public int? PageCount { get; set; }
-    public string? Genre { get; set; }
-    public string? Language { get; set; }
-    public DateTime? PublishedDate { get; set; }
-    public double? Rating { get; set; }
+    public string? Description { get; set; }
+    public int Priority { get; set; }
+    public string ApprovalStatus { get; set; } = "pending_review";
+    public long? ApprovedByUserId { get; set; }
+    public DateTime? ApprovedAt { get; set; }
+    public int ReadCount { get; set; }
+    public bool IsTrending { get; set; }
+    public long? AddedByUserId { get; set; }
+    public User? AddedByUser { get; set; }
+    public long? UpdatedByUserId { get; set; }
+    public bool IsDeleted { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
-    public DateTime? UpdatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 
-    // ── Who added this book ──
-    public int AddedByUserId { get; set; }
-    public User AddedByUser { get; set; } = null!;
-
-    // ── Navigation ──
+    public List<BookCategory> BookCategories { get; set; } = [];
     public List<UserFavorite> FavoritedBy { get; set; } = [];
-    public List<ReadingProgress> ReadingProgress { get; set; } = [];
+    public List<UserBook> UserBooks { get; set; } = [];
+    public List<BookReview> Reviews { get; set; } = [];
 }
-

@@ -137,9 +137,12 @@ public class AuthController : ControllerBase
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> Logout([FromBody] RefreshTokenRequest request)
     {
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized(ApiResponse.Fail("Invalid token.", 401));
+
         try
         {
-            await _authService.RevokeTokenAsync(request.RefreshToken, GetIpAddress());
+            await _authService.RevokeTokenAsync(request.RefreshToken, userId.Value, GetIpAddress());
             return Ok(ApiResponse.Ok("Logged out successfully."));
         }
         catch (UnauthorizedAccessException ex)
@@ -212,10 +215,10 @@ public class AuthController : ControllerBase
 
     // ────────────────── Private Helpers ──────────────────
 
-    private int? GetUserId()
+    private long? GetUserId()
     {
         var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-        return claim is not null && int.TryParse(claim, out var id) ? id : null;
+        return claim is not null && long.TryParse(claim, out var id) ? id : null;
     }
 
     /// <summary>

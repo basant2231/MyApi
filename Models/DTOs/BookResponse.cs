@@ -5,7 +5,7 @@ namespace MyApi.Models.DTOs;
 /// </summary>
 public class BookResponse
 {
-    public int Id { get; set; }
+    public long Id { get; set; }
     public string Title { get; set; } = string.Empty;
     public string Author { get; set; } = string.Empty;
     public string? Description { get; set; }
@@ -16,6 +16,8 @@ public class BookResponse
     public string? Language { get; set; }
     public DateTime? PublishedDate { get; set; }
     public double? Rating { get; set; }
+    public int Priority { get; set; }
+    public string ApprovalStatus { get; set; } = "approved";
     public DateTime CreatedAt { get; set; }
     public string AddedByUsername { get; set; } = string.Empty;
     public bool IsFavorited { get; set; }

@@ -1,34 +1,28 @@
+using System.Net;
+
 namespace MyApi.Models;
 
 /// <summary>
-/// Refresh token entity — stored in the database.
-/// 
-/// WHY REFRESH TOKENS?
-/// Access tokens (JWT) expire in 15 minutes. Without refresh tokens,
-/// the user would have to log in again every 15 minutes.
-/// 
-/// Instead: when the access token expires, the Flutter app sends the
-/// refresh token to get a NEW access token — no login required.
-/// 
-/// Security: refresh tokens are single-use (rotation). Once used,
-/// the old one is revoked and a new one is issued.
+/// Maps to PostgreSQL `refresh_tokens` table. Only SHA-256 `token_hash` is persisted.
 /// </summary>
 public class RefreshToken
 {
-    public int Id { get; set; }
-    public string Token { get; set; } = string.Empty;
-    public int UserId { get; set; }
+    public long Id { get; set; }
+    public long UserId { get; set; }
     public User User { get; set; } = null!;
+    public string TokenHash { get; set; } = string.Empty;
     public DateTime ExpiresAt { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
-    public string CreatedByIp { get; set; } = string.Empty;
+    public IPAddress? CreatedByIp { get; set; }
+    public string? UserAgent { get; set; }
     public DateTime? RevokedAt { get; set; }
-    public string? RevokedByIp { get; set; }
-    public string? ReplacedByToken { get; set; }
-    public string? RevokeReason { get; set; }
+    public IPAddress? RevokedByIp { get; set; }
+    public string? ReplacedByTokenHash { get; set; }
+
+    /// <summary>Raw token returned to the client once on issuance; never mapped to DB.</summary>
+    public string PlainTextToken { get; set; } = string.Empty;
 
     public bool IsExpired => DateTime.UtcNow >= ExpiresAt;
     public bool IsRevoked => RevokedAt is not null;
     public bool IsActive => !IsRevoked && !IsExpired;
 }
-

@@ -38,9 +38,22 @@ try
             retainedFileCountLimit: 30,
             fileSizeLimitBytes: 10_485_760));
 
-    // ───────────── DATABASE ─────────────
-    builder.Services.AddDbContext<AppDbContext>(options =>
-        options.UseSqlite(builder.Configuration.GetConnectionString("DefaultConnection")));
+    // ───────────── DATABASE (PostgreSQL + FORCE RLS session interceptor) ─────────────
+    var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+    if (string.IsNullOrWhiteSpace(connectionString))
+        throw new InvalidOperationException(
+            "ConnectionStrings:DefaultConnection is not configured. Use `dotnet user-secrets` in dev or environment variables in production.");
+
+    var jwtKey = builder.Configuration["Jwt:Key"];
+    if (string.IsNullOrWhiteSpace(jwtKey) || jwtKey.Length < 32)
+        throw new InvalidOperationException(
+            "Jwt:Key must be configured with at least 32 characters via `dotnet user-secrets` or environment variables.");
+
+    builder.Services.AddHttpContextAccessor();
+    builder.Services.AddSingleton<RlsDbConnectionInterceptor>();
+    builder.Services.AddDbContext<AppDbContext>((sp, options) =>
+        options.UseNpgsql(connectionString)
+               .AddInterceptors(sp.GetRequiredService<RlsDbConnectionInterceptor>()));
 
     // ───────────── JWT AUTHENTICATION ─────────────
     builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -55,7 +68,7 @@ try
                 ValidIssuer = builder.Configuration["Jwt:Issuer"],
                 ValidAudience = builder.Configuration["Jwt:Audience"],
                 IssuerSigningKey = new SymmetricSecurityKey(
-                    Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Key"]!)),
+                    Encoding.UTF8.GetBytes(jwtKey)),
                 // Reduce clock skew from default 5 min to 30 seconds
                 ClockSkew = TimeSpan.FromSeconds(30)
             };
@@ -103,7 +116,10 @@ try
             };
         });
 
-    builder.Services.AddAuthorization();
+    builder.Services.AddAuthorizationBuilder()
+        .AddPolicy("RequireAdmin", p => p.RequireClaim("user_type", "admin"))
+        .AddPolicy("RequireCoordinatorOrAdmin", p => p.RequireClaim("user_type", "admin", "coordinator"))
+        .AddPolicy("RequireEvaluatorOrAdmin", p => p.RequireClaim("user_type", "admin", "evaluator"));
 
     // ───────────── RATE LIMITING ─────────────
     // Prevents brute force attacks and API abuse
@@ -245,11 +261,15 @@ try
 
     var app = builder.Build();
 
-    // ───────────── AUTO-CREATE DATABASE ─────────────
+    // ───────────── VERIFY DATABASE CONNECTIVITY ─────────────
+    // Schema DDL is owned by `database/v5/*.sql` and future EF Core migrations (no EnsureCreated).
     using (var scope = app.Services.CreateScope())
     {
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        db.Database.EnsureCreated();
+        var canConnect = await db.Database.CanConnectAsync();
+        if (!canConnect)
+            throw new InvalidOperationException("Unable to connect to PostgreSQL database `nrp_dev`.");
+        Log.Information("Connected to PostgreSQL database successfully.");
     }
 
     // ───────────── MIDDLEWARE PIPELINE ─────────────

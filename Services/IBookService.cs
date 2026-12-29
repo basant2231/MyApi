@@ -4,26 +4,21 @@ namespace MyApi.Services;
 
 public interface IBookService
 {
-    // ── CRUD ──
-    Task<BookResponse> CreateBookAsync(CreateBookRequest request, int userId);
-    Task<BookResponse> GetBookByIdAsync(int bookId, int? userId);
+    Task<BookResponse> CreateBookAsync(CreateBookRequest request, long userId, string userType);
+    Task<BookResponse> GetBookByIdAsync(long bookId, long? userId, string? userType);
     Task<PaginatedResponse<BookResponse>> GetBooksAsync(
         int page, int pageSize, string? search, string? genre,
-        string? sortBy, bool descending, int? userId);
-    Task<BookResponse> UpdateBookAsync(int bookId, UpdateBookRequest request, int userId);
-    Task DeleteBookAsync(int bookId, int userId);
+        string? sortBy, bool descending, long? userId);
+    Task<BookResponse> UpdateBookAsync(long bookId, UpdateBookRequest request, long userId, string userType);
+    Task DeleteBookAsync(long bookId, long userId, string userType);
 
-    // ── Favorites ──
-    Task<BookResponse> ToggleFavoriteAsync(int bookId, int userId);
-    Task<PaginatedResponse<BookResponse>> GetFavoritesAsync(int userId, int page, int pageSize);
+    Task<BookResponse> ToggleFavoriteAsync(long bookId, long userId, string? userType);
+    Task<PaginatedResponse<BookResponse>> GetFavoritesAsync(long userId, int page, int pageSize);
 
-    // ── Reading Progress ──
     Task<ReadingProgressResponse> UpdateReadingProgressAsync(
-        int bookId, UpdateReadingProgressRequest request, int userId);
+        long bookId, UpdateReadingProgressRequest request, long userId);
     Task<PaginatedResponse<BookResponse>> GetMyBooksAsync(
-        int userId, int? statusFilter, int page, int pageSize);
+        long userId, int? statusFilter, int page, int pageSize);
 
-    // ── Genres ──
     Task<List<string>> GetGenresAsync();
 }
-

@@ -1,3 +1,4 @@
+using System.Net;
 using Microsoft.EntityFrameworkCore;
 using MyApi.Data;
 using MyApi.Models;
@@ -6,15 +7,9 @@ using MyApi.Models.DTOs;
 namespace MyApi.Services;
 
 /// <summary>
-/// Production-grade authentication service.
-/// 
-/// Security features:
-/// - BCrypt password hashing (cost factor 12)
-/// - Account lockout after 5 failed attempts (15 min lockout)
-/// - Refresh token rotation (single-use tokens)
-/// - Cascade revocation (if a used token is reused, all tokens are revoked)
-/// - IP tracking for audit trail
-/// - Email normalization (case-insensitive)
+/// PostgreSQL + RLS-aware authentication service.
+/// Uses transaction-local `app.auth_flow = 'true'` only for pre-auth lookups/registration,
+/// stores SHA-256 `token_hash` only (never raw refresh tokens), and keeps lockout/rotation rules.
 /// </summary>
 public class AuthService : IAuthService
 {
@@ -40,42 +35,47 @@ public class AuthService : IAuthService
 
     public async Task<AuthResponse> RegisterAsync(RegisterRequest request, string ipAddress)
     {
-        // Normalize email to prevent duplicate accounts with different casing
         var normalizedEmail = request.Email.Trim().ToLowerInvariant();
         var normalizedUsername = request.Username.Trim();
 
-        // Check if email already exists
+        await using var tx = await _db.Database.BeginTransactionAsync();
+        await EnableAuthFlowAsync();
+
         if (await _db.Users.AnyAsync(u => u.Email == normalizedEmail))
             throw new InvalidOperationException("An account with this email already exists.");
 
-        // Check if username already exists
         if (await _db.Users.AnyAsync(u => u.Username == normalizedUsername))
             throw new InvalidOperationException("This username is already taken.");
-
-        // Hash password with higher cost factor for production security
-        var passwordHash = BCrypt.Net.BCrypt.HashPassword(request.Password, workFactor: 12);
 
         var user = new User
         {
             Username = normalizedUsername,
             Email = normalizedEmail,
-            PasswordHash = passwordHash,
-            CreatedAt = DateTime.UtcNow,
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password, workFactor: 12),
+            UserType = "participant",
+            AccountStatus = "active",
             IsActive = true,
-            LastLoginAt = DateTime.UtcNow,
-            LastLoginIp = ipAddress
+            LastActive = DateTime.UtcNow,
+            LastLoginIp = ParseIp(ipAddress),
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow,
+            Settings = new UserSettings
+            {
+                Language = "ar",
+                CreatedAt = DateTime.UtcNow,
+                UpdatedAt = DateTime.UtcNow
+            }
         };
 
-        _db.Users.Add(user);
-
-        // Generate tokens
-        var accessToken = _tokenService.GenerateAccessToken(user);
         var refreshToken = _tokenService.GenerateRefreshToken(ipAddress);
         user.RefreshTokens.Add(refreshToken);
 
+        _db.Users.Add(user);
         await _db.SaveChangesAsync();
+        await tx.CommitAsync();
 
-        _logger.LogInformation("User {Username} registered from IP {Ip}", user.Username, ipAddress);
+        var accessToken = _tokenService.GenerateAccessToken(user);
+        _logger.LogInformation("User {Username} ({UserType}) registered from IP {Ip}", user.Username, user.UserType, ipAddress);
 
         return BuildAuthResponse(user, accessToken, refreshToken);
     }
@@ -84,25 +84,22 @@ public class AuthService : IAuthService
     {
         var normalizedEmail = request.Email.Trim().ToLowerInvariant();
 
-        // Find user with refresh tokens loaded
+        await using var tx = await _db.Database.BeginTransactionAsync();
+        await EnableAuthFlowAsync();
+
         var user = await _db.Users
             .Include(u => u.RefreshTokens)
             .FirstOrDefaultAsync(u => u.Email == normalizedEmail);
 
-        // ── Security: use same error message for "user not found" and "wrong password"
-        // to prevent user enumeration attacks
         if (user is null)
         {
-            // Perform a dummy hash to prevent timing attacks
             BCrypt.Net.BCrypt.HashPassword("dummy-password", workFactor: 12);
             throw new UnauthorizedAccessException("Invalid email or password.");
         }
 
-        // Check if account is active
-        if (!user.IsActive)
+        if (!user.IsActive || user.AccountStatus is "suspended" or "deactivated")
             throw new UnauthorizedAccessException("This account has been deactivated. Contact support.");
 
-        // Check if account is locked out
         if (user.IsLockedOut)
         {
             var remainingMinutes = (int)(user.LockoutEnd!.Value - DateTime.UtcNow).TotalMinutes + 1;
@@ -111,12 +108,9 @@ public class AuthService : IAuthService
                 $"Account is locked due to too many failed attempts. Try again in {remainingMinutes} minute(s).");
         }
 
-        // Verify password
         if (!BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
         {
-            // Increment failed attempts
             user.FailedLoginAttempts++;
-
             if (user.FailedLoginAttempts >= MaxFailedAttempts)
             {
                 user.LockoutEnd = DateTime.UtcNow.Add(LockoutDuration);
@@ -125,26 +119,23 @@ public class AuthService : IAuthService
             }
 
             await _db.SaveChangesAsync();
+            await tx.CommitAsync();
             throw new UnauthorizedAccessException("Invalid email or password.");
         }
 
-        // ── Successful login ──
-        // Reset failed attempts
         user.FailedLoginAttempts = 0;
         user.LockoutEnd = null;
-        user.LastLoginAt = DateTime.UtcNow;
-        user.LastLoginIp = ipAddress;
+        user.LastActive = DateTime.UtcNow;
+        user.LastLoginIp = ParseIp(ipAddress);
 
-        // Generate tokens
-        var accessToken = _tokenService.GenerateAccessToken(user);
         var refreshToken = _tokenService.GenerateRefreshToken(ipAddress);
         user.RefreshTokens.Add(refreshToken);
-
-        // Clean up old expired/revoked refresh tokens (keep DB clean)
         RemoveOldRefreshTokens(user);
 
         await _db.SaveChangesAsync();
+        await tx.CommitAsync();
 
+        var accessToken = _tokenService.GenerateAccessToken(user);
         _logger.LogInformation("User {Username} logged in from IP {Ip}", user.Username, ipAddress);
 
         return BuildAuthResponse(user, accessToken, refreshToken);
@@ -152,71 +143,68 @@ public class AuthService : IAuthService
 
     public async Task<AuthResponse> RefreshTokenAsync(string token, string ipAddress)
     {
+        var tokenHash = _tokenService.HashToken(token);
+
+        await using var tx = await _db.Database.BeginTransactionAsync();
+        await EnableAuthFlowAsync();
+
         var user = await _db.Users
             .Include(u => u.RefreshTokens)
-            .SingleOrDefaultAsync(u => u.RefreshTokens.Any(t => t.Token == token));
+            .SingleOrDefaultAsync(u => u.RefreshTokens.Any(t => t.TokenHash == tokenHash));
 
         if (user is null)
             throw new UnauthorizedAccessException("Invalid refresh token.");
 
-        var refreshToken = user.RefreshTokens.Single(t => t.Token == token);
+        var refreshToken = user.RefreshTokens.Single(t => t.TokenHash == tokenHash);
 
-        // ── SECURITY: Detect token reuse (stolen token scenario) ──
-        // If someone tries to use a revoked token, it means the token was stolen.
-        // Revoke ALL tokens for this user as a security measure.
         if (refreshToken.IsRevoked)
         {
             _logger.LogWarning(
-                "Attempted reuse of revoked refresh token for user {UserId} from IP {Ip}. Revoking all tokens.",
+                "Attempted reuse of revoked refresh token for user {UserId} from IP {Ip}. Revoking descendants.",
                 user.Id, ipAddress);
 
-            RevokeAllDescendantTokens(refreshToken, user, ipAddress,
-                $"Attempted reuse of revoked ancestor token: {token}");
-
+            RevokeAllDescendantTokens(refreshToken, user, ipAddress);
             await _db.SaveChangesAsync();
+            await tx.CommitAsync();
             throw new UnauthorizedAccessException("Token has been revoked. All sessions terminated for security.");
         }
 
         if (!refreshToken.IsActive)
             throw new UnauthorizedAccessException("Refresh token is expired.");
 
-        // ── Rotate: revoke old token, create new one ──
-        var newRefreshToken = RotateRefreshToken(refreshToken, ipAddress);
+        var newRefreshToken = _tokenService.GenerateRefreshToken(ipAddress);
+        RevokeToken(refreshToken, ipAddress, newRefreshToken.TokenHash);
         user.RefreshTokens.Add(newRefreshToken);
-
         RemoveOldRefreshTokens(user);
 
-        var accessToken = _tokenService.GenerateAccessToken(user);
-
         await _db.SaveChangesAsync();
+        await tx.CommitAsync();
 
+        var accessToken = _tokenService.GenerateAccessToken(user);
         _logger.LogInformation("Token refreshed for user {Username} from IP {Ip}", user.Username, ipAddress);
 
         return BuildAuthResponse(user, accessToken, newRefreshToken);
     }
 
-    public async Task RevokeTokenAsync(string token, string ipAddress)
+    public async Task RevokeTokenAsync(string token, long callerUserId, string ipAddress)
     {
-        var user = await _db.Users
-            .Include(u => u.RefreshTokens)
-            .SingleOrDefaultAsync(u => u.RefreshTokens.Any(t => t.Token == token));
+        var tokenHash = _tokenService.HashToken(token);
+        var refreshToken = await _db.RefreshTokens
+            .SingleOrDefaultAsync(t => t.TokenHash == tokenHash && t.UserId == callerUserId);
 
-        if (user is null)
+        if (refreshToken is null)
             throw new UnauthorizedAccessException("Invalid refresh token.");
-
-        var refreshToken = user.RefreshTokens.Single(t => t.Token == token);
 
         if (!refreshToken.IsActive)
             throw new InvalidOperationException("Token is already revoked or expired.");
 
-        RevokeToken(refreshToken, ipAddress, "Revoked by user logout");
-
+        RevokeToken(refreshToken, ipAddress);
         await _db.SaveChangesAsync();
 
-        _logger.LogInformation("User {Username} logged out (token revoked) from IP {Ip}", user.Username, ipAddress);
+        _logger.LogInformation("Refresh token revoked for user {UserId} from IP {Ip}", callerUserId, ipAddress);
     }
 
-    public async Task<UserProfile> GetProfileAsync(int userId)
+    public async Task<UserProfile> GetProfileAsync(long userId)
     {
         var user = await _db.Users.FindAsync(userId)
             ?? throw new KeyNotFoundException("User not found.");
@@ -226,86 +214,82 @@ public class AuthService : IAuthService
             Id = user.Id,
             Username = user.Username,
             Email = user.Email,
+            UserType = user.UserType,
+            FullName = user.FullName,
+            Points = user.Points,
+            TierLevel = user.TierLevel,
+            LevelNumber = user.LevelNumber,
             CreatedAt = user.CreatedAt
         };
     }
 
-    public async Task ChangePasswordAsync(int userId, ChangePasswordRequest request)
+    public async Task ChangePasswordAsync(long userId, ChangePasswordRequest request)
     {
         var user = await _db.Users
             .Include(u => u.RefreshTokens)
             .FirstOrDefaultAsync(u => u.Id == userId)
             ?? throw new KeyNotFoundException("User not found.");
 
-        // Verify current password
         if (!BCrypt.Net.BCrypt.Verify(request.CurrentPassword, user.PasswordHash))
             throw new UnauthorizedAccessException("Current password is incorrect.");
 
-        // Hash new password
         user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword, workFactor: 12);
         user.UpdatedAt = DateTime.UtcNow;
 
-        // Revoke all existing refresh tokens (force re-login on all devices)
         foreach (var token in user.RefreshTokens.Where(t => t.IsActive))
         {
-            RevokeToken(token, "system", "Password changed — all sessions terminated");
+            RevokeToken(token, "system");
         }
 
         await _db.SaveChangesAsync();
-
         _logger.LogInformation("Password changed for user {Username}. All sessions revoked.", user.Username);
     }
 
     // ────────────────── Private Helpers ──────────────────
 
-    private static AuthResponse BuildAuthResponse(User user, string accessToken, RefreshToken refreshToken)
+    private Task EnableAuthFlowAsync()
+        => _db.Database.ExecuteSqlRawAsync("SELECT set_config('app.auth_flow', 'true', true);");
+
+    private AuthResponse BuildAuthResponse(User user, string accessToken, RefreshToken refreshToken)
     {
+        var expiresMinutes = int.Parse(_config["Jwt:AccessTokenExpirationMinutes"] ?? "15");
         return new AuthResponse
         {
             AccessToken = accessToken,
-            RefreshToken = refreshToken.Token,
+            RefreshToken = refreshToken.PlainTextToken,
             Username = user.Username,
             Email = user.Email,
-            AccessTokenExpiresAt = DateTime.UtcNow.AddMinutes(15),
+            UserType = user.UserType,
+            AccessTokenExpiresAt = DateTime.UtcNow.AddMinutes(expiresMinutes),
             RefreshTokenExpiresAt = refreshToken.ExpiresAt
         };
     }
 
-    private RefreshToken RotateRefreshToken(RefreshToken oldToken, string ipAddress)
-    {
-        var newToken = _tokenService.GenerateRefreshToken(ipAddress);
-        RevokeToken(oldToken, ipAddress, "Replaced by new token", newToken.Token);
-        return newToken;
-    }
-
-    private static void RevokeToken(RefreshToken token, string ipAddress, string? reason = null, string? replacedBy = null)
+    private static void RevokeToken(RefreshToken token, string ipAddress, string? replacedByHash = null)
     {
         token.RevokedAt = DateTime.UtcNow;
-        token.RevokedByIp = ipAddress;
-        token.RevokeReason = reason;
-        token.ReplacedByToken = replacedBy;
+        token.RevokedByIp = ParseIp(ipAddress);
+        token.ReplacedByTokenHash = replacedByHash;
     }
 
-    private void RevokeAllDescendantTokens(RefreshToken token, User user, string ipAddress, string reason)
+    private static void RevokeAllDescendantTokens(RefreshToken token, User user, string ipAddress)
     {
-        // Follow the chain of replacement tokens and revoke them all
-        if (!string.IsNullOrEmpty(token.ReplacedByToken))
-        {
-            var childToken = user.RefreshTokens.SingleOrDefault(t => t.Token == token.ReplacedByToken);
-            if (childToken is not null)
-            {
-                if (childToken.IsActive)
-                    RevokeToken(childToken, ipAddress, reason);
-                else
-                    RevokeAllDescendantTokens(childToken, user, ipAddress, reason);
-            }
-        }
+        if (string.IsNullOrEmpty(token.ReplacedByTokenHash)) return;
+        var child = user.RefreshTokens.SingleOrDefault(t => t.TokenHash == token.ReplacedByTokenHash);
+        if (child is null) return;
+
+        if (child.IsActive)
+            RevokeToken(child, ipAddress);
+        else
+            RevokeAllDescendantTokens(child, user, ipAddress);
     }
 
     private static void RemoveOldRefreshTokens(User user)
     {
-        // Remove tokens that are expired AND revoked AND older than 2 days
         user.RefreshTokens.RemoveAll(t =>
             !t.IsActive && t.CreatedAt.AddDays(2) <= DateTime.UtcNow);
     }
+
+    private static IPAddress? ParseIp(string? ipAddress)
+        => IPAddress.TryParse(ipAddress, out var parsed) ? parsed : null;
 }

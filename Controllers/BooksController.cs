@@ -77,15 +77,15 @@ public class BooksController : ControllerBase
     /// <summary>
     /// Get a single book by ID.
     /// </summary>
-    [HttpGet("{id:int}")]
+    [HttpGet("{id:long}")]
     [ProducesResponseType(typeof(ApiResponse<BookResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> GetBook(int id)
+    public async Task<IActionResult> GetBook(long id)
     {
         try
         {
             var userId = GetUserId();
-            var book = await _bookService.GetBookByIdAsync(id, userId);
+            var book = await _bookService.GetBookByIdAsync(id, userId, GetUserType());
             return Ok(ApiResponse<BookResponse>.Ok(book));
         }
         catch (KeyNotFoundException)
@@ -124,7 +124,7 @@ public class BooksController : ControllerBase
         try
         {
             var userId = GetRequiredUserId();
-            var book = await _bookService.CreateBookAsync(request, userId);
+            var book = await _bookService.CreateBookAsync(request, userId, GetUserType() ?? "participant");
             return StatusCode(201, ApiResponse<BookResponse>.Created(book, "Book added successfully."));
         }
         catch (InvalidOperationException ex)
@@ -138,11 +138,11 @@ public class BooksController : ControllerBase
     /// Partial update — only send fields you want to change.
     /// </summary>
     [Authorize]
-    [HttpPut("{id:int}")]
+    [HttpPut("{id:long}")]
     [ProducesResponseType(typeof(ApiResponse<BookResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> UpdateBook(int id, [FromBody] UpdateBookRequest request)
+    public async Task<IActionResult> UpdateBook(long id, [FromBody] UpdateBookRequest request)
     {
         var validation = await _updateValidator.ValidateAsync(request);
         if (!validation.IsValid)
@@ -152,7 +152,7 @@ public class BooksController : ControllerBase
         try
         {
             var userId = GetRequiredUserId();
-            var book = await _bookService.UpdateBookAsync(id, request, userId);
+            var book = await _bookService.UpdateBookAsync(id, request, userId, GetUserType() ?? "participant");
             return Ok(ApiResponse<BookResponse>.Ok(book, "Book updated successfully."));
         }
         catch (KeyNotFoundException)
@@ -173,16 +173,16 @@ public class BooksController : ControllerBase
     /// Delete a book (only the user who added it can delete).
     /// </summary>
     [Authorize]
-    [HttpDelete("{id:int}")]
+    [HttpDelete("{id:long}")]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> DeleteBook(int id)
+    public async Task<IActionResult> DeleteBook(long id)
     {
         try
         {
             var userId = GetRequiredUserId();
-            await _bookService.DeleteBookAsync(id, userId);
+            await _bookService.DeleteBookAsync(id, userId, GetUserType() ?? "participant");
             return Ok(ApiResponse.Ok("Book deleted successfully."));
         }
         catch (KeyNotFoundException)
@@ -201,15 +201,15 @@ public class BooksController : ControllerBase
     /// Toggle favorite on a book (add if not favorited, remove if already favorited).
     /// </summary>
     [Authorize]
-    [HttpPost("{id:int}/favorite")]
+    [HttpPost("{id:long}/favorite")]
     [ProducesResponseType(typeof(ApiResponse<BookResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> ToggleFavorite(int id)
+    public async Task<IActionResult> ToggleFavorite(long id)
     {
         try
         {
             var userId = GetRequiredUserId();
-            var book = await _bookService.ToggleFavoriteAsync(id, userId);
+            var book = await _bookService.ToggleFavoriteAsync(id, userId, GetUserType());
             var message = book.IsFavorited ? "Book added to favorites." : "Book removed from favorites.";
             return Ok(ApiResponse<BookResponse>.Ok(book, message));
         }
@@ -241,10 +241,10 @@ public class BooksController : ControllerBase
     /// Status: 0=WantToRead, 1=Reading, 2=Finished, 3=Dropped
     /// </summary>
     [Authorize]
-    [HttpPut("{id:int}/progress")]
+    [HttpPut("{id:long}/progress")]
     [ProducesResponseType(typeof(ApiResponse<ReadingProgressResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> UpdateProgress(int id, [FromBody] UpdateReadingProgressRequest request)
+    public async Task<IActionResult> UpdateProgress(long id, [FromBody] UpdateReadingProgressRequest request)
     {
         var validation = await _progressValidator.ValidateAsync(request);
         if (!validation.IsValid)
@@ -282,15 +282,18 @@ public class BooksController : ControllerBase
 
     // ────────────── HELPERS ──────────────
 
-    private int? GetUserId()
+    private long? GetUserId()
     {
         var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-        return claim is not null && int.TryParse(claim, out var id) ? id : null;
+        return claim is not null && long.TryParse(claim, out var id) ? id : null;
     }
 
-    private int GetRequiredUserId()
+    private long GetRequiredUserId()
     {
         return GetUserId() ?? throw new UnauthorizedAccessException("User not authenticated.");
     }
+
+    private string? GetUserType()
+        => User.FindFirst("user_type")?.Value ?? User.FindFirst(ClaimTypes.Role)?.Value;
 }
 

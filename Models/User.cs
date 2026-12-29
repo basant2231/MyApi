@@ -1,37 +1,36 @@
+using System.Net;
+
 namespace MyApi.Models;
 
 /// <summary>
-/// The User entity stored in the database.
-/// Now includes security fields for account lockout and tracking.
+/// Maps to PostgreSQL `users` table (NRP v5.0 single-tenant identity).
 /// </summary>
 public class User
 {
-    public int Id { get; set; }
+    public long Id { get; set; }
     public string Username { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
     public string PasswordHash { get; set; } = string.Empty;
-    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
-    public DateTime? UpdatedAt { get; set; }
-
-    // ── Security Fields ──
-    /// <summary>Tracks consecutive failed login attempts.</summary>
-    public int FailedLoginAttempts { get; set; }
-
-    /// <summary>When the lockout ends. Null = not locked out.</summary>
-    public DateTime? LockoutEnd { get; set; }
-
-    /// <summary>Whether the account is active (admin can deactivate).</summary>
+    public string? FullName { get; set; }
+    public string? Phone { get; set; }
+    public string? Bio { get; set; }
+    public string UserType { get; set; } = "participant";
+    public long? PrimaryGovernorateId { get; set; }
+    public long? PrimaryInstitutionId { get; set; }
+    public int Points { get; set; }
+    public string TierLevel { get; set; } = "beginner";
+    public int LevelNumber { get; set; } = 1;
+    public string AccountStatus { get; set; } = "active";
     public bool IsActive { get; set; } = true;
+    public int FailedLoginAttempts { get; set; }
+    public DateTime? LockoutEnd { get; set; }
+    public IPAddress? LastLoginIp { get; set; }
+    public DateTime? LastActive { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 
-    /// <summary>Last successful login timestamp.</summary>
-    public DateTime? LastLoginAt { get; set; }
-
-    /// <summary>IP address of last login.</summary>
-    public string? LastLoginIp { get; set; }
-
-    // ── Navigation Properties ──
+    public UserSettings? Settings { get; set; }
     public List<RefreshToken> RefreshTokens { get; set; } = [];
 
-    // ── Helpers ──
     public bool IsLockedOut => LockoutEnd.HasValue && LockoutEnd.Value > DateTime.UtcNow;
 }

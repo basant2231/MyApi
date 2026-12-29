@@ -5,6 +5,11 @@ using MyApi.Models.DTOs;
 
 namespace MyApi.Services;
 
+/// <summary>
+/// Maps catalog, favorites, and reading progress endpoints onto normalized NRP v5.0
+/// PostgreSQL tables (`books`, `authors`, `categories`, `book_categories`, `assets`,
+/// `user_favorite_books`, `user_books`, `reading_sessions`, `reviews`, `book_annotations`).
+/// </summary>
 public class BookService : IBookService
 {
     private readonly AppDbContext _db;
@@ -18,147 +23,194 @@ public class BookService : IBookService
 
     // ────────────── CRUD ──────────────
 
-    public async Task<BookResponse> CreateBookAsync(CreateBookRequest request, int userId)
+    public async Task<BookResponse> CreateBookAsync(CreateBookRequest request, long userId, string userType)
     {
-        // Check duplicate ISBN
-        if (!string.IsNullOrEmpty(request.Isbn))
+        if (!string.IsNullOrWhiteSpace(request.Isbn))
         {
-            if (await _db.Books.AnyAsync(b => b.Isbn == request.Isbn))
+            var isbn = request.Isbn.Trim();
+            if (await _db.Books.AnyAsync(b => b.Isbn == isbn))
                 throw new InvalidOperationException("A book with this ISBN already exists.");
         }
 
+        var author = await GetOrCreateAuthorAsync(request.Author.Trim());
+        var coverAsset = !string.IsNullOrWhiteSpace(request.CoverImageUrl)
+            ? new Asset { Url = request.CoverImageUrl.Trim(), Type = "cover", CreatedAt = DateTime.UtcNow }
+            : null;
+        if (coverAsset is not null) _db.Assets.Add(coverAsset);
+
+        var isStaff = IsStaff(userType);
         var book = new Book
         {
             Title = request.Title.Trim(),
-            Author = request.Author.Trim(),
+            Author = author,
             Description = request.Description?.Trim(),
-            Isbn = request.Isbn?.Trim(),
-            CoverImageUrl = request.CoverImageUrl?.Trim(),
+            Isbn = string.IsNullOrWhiteSpace(request.Isbn) ? null : request.Isbn.Trim(),
+            CoverAsset = coverAsset,
             PageCount = request.PageCount,
-            Genre = request.Genre?.Trim(),
-            Language = request.Language?.Trim(),
-            PublishedDate = request.PublishedDate,
+            Language = string.IsNullOrWhiteSpace(request.Language) ? "ar" : request.Language.Trim(),
+            PublishedYear = request.PublishedDate?.Year,
+            ApprovalStatus = isStaff ? "approved" : "pending_review",
+            ApprovedByUserId = isStaff ? userId : null,
+            ApprovedAt = isStaff ? DateTime.UtcNow : null,
             AddedByUserId = userId,
-            CreatedAt = DateTime.UtcNow
+            UpdatedByUserId = userId,
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow
         };
+
+        if (!string.IsNullOrWhiteSpace(request.Genre))
+        {
+            var category = await GetOrCreateCategoryAsync(request.Genre.Trim());
+            book.BookCategories.Add(new BookCategory
+            {
+                Category = category,
+                SortOrder = 0,
+                CreatedAt = DateTime.UtcNow
+            });
+        }
 
         _db.Books.Add(book);
         await _db.SaveChangesAsync();
 
-        _logger.LogInformation("Book '{Title}' created by user {UserId}", book.Title, userId);
+        _logger.LogInformation("Book '{Title}' ({Status}) created by user {UserId}", book.Title, book.ApprovalStatus, userId);
 
-        return await GetBookByIdAsync(book.Id, userId);
+        return await GetBookByIdAsync(book.Id, userId, userType);
     }
 
-    public async Task<BookResponse> GetBookByIdAsync(int bookId, int? userId)
+    public async Task<BookResponse> GetBookByIdAsync(long bookId, long? userId, string? userType)
     {
-        var book = await _db.Books
-            .Include(b => b.AddedByUser)
-            .Include(b => b.FavoritedBy)
-            .Include(b => b.ReadingProgress)
-            .FirstOrDefaultAsync(b => b.Id == bookId)
+        var book = await BaseBookQuery()
+            .FirstOrDefaultAsync(b => b.Id == bookId && !b.IsDeleted)
             ?? throw new KeyNotFoundException("Book not found.");
+
+        if (book.ApprovalStatus != "approved" && book.AddedByUserId != userId && !IsStaff(userType))
+            throw new KeyNotFoundException("Book not found.");
 
         return MapToResponse(book, userId);
     }
 
     public async Task<PaginatedResponse<BookResponse>> GetBooksAsync(
         int page, int pageSize, string? search, string? genre,
-        string? sortBy, bool descending, int? userId)
+        string? sortBy, bool descending, long? userId)
     {
-        var query = _db.Books
-            .Include(b => b.AddedByUser)
-            .Include(b => b.FavoritedBy)
-            .Include(b => b.ReadingProgress)
-            .AsQueryable();
+        var query = BaseBookQuery()
+            .Where(b => !b.IsDeleted && b.ApprovalStatus == "approved");
 
-        // ── Search by title or author ──
         if (!string.IsNullOrWhiteSpace(search))
         {
-            var term = search.Trim().ToLower();
+            var pattern = $"%{search.Trim()}%";
             query = query.Where(b =>
-                b.Title.ToLower().Contains(term) ||
-                b.Author.ToLower().Contains(term));
+                EF.Functions.ILike(b.Title, pattern) ||
+                (b.Author != null && EF.Functions.ILike(b.Author.Name, pattern)));
         }
 
-        // ── Filter by genre ──
         if (!string.IsNullOrWhiteSpace(genre))
         {
-            query = query.Where(b => b.Genre != null && b.Genre.ToLower() == genre.Trim().ToLower());
+            var g = genre.Trim();
+            query = query.Where(b =>
+                b.BookCategories.Any(bc => EF.Functions.ILike(bc.Category.Name, g)));
         }
 
-        // ── Sort ──
-        query = (sortBy?.ToLower()) switch
+        query = (sortBy?.ToLowerInvariant()) switch
         {
             "title" => descending ? query.OrderByDescending(b => b.Title) : query.OrderBy(b => b.Title),
-            "author" => descending ? query.OrderByDescending(b => b.Author) : query.OrderBy(b => b.Author),
-            "rating" => descending ? query.OrderByDescending(b => b.Rating) : query.OrderBy(b => b.Rating),
-            "date" => descending ? query.OrderByDescending(b => b.PublishedDate) : query.OrderBy(b => b.PublishedDate),
+            "author" => descending
+                ? query.OrderByDescending(b => b.Author != null ? b.Author.Name : string.Empty)
+                : query.OrderBy(b => b.Author != null ? b.Author.Name : string.Empty),
+            "rating" => descending ? query.OrderByDescending(b => b.AverageRating) : query.OrderBy(b => b.AverageRating),
+            "date" => descending ? query.OrderByDescending(b => b.PublishedYear) : query.OrderBy(b => b.PublishedYear),
+            "priority" => descending
+                ? query.OrderByDescending(b => b.Priority).ThenByDescending(b => b.ReadCount)
+                : query.OrderBy(b => b.Priority).ThenBy(b => b.ReadCount),
             "favorites" => descending
                 ? query.OrderByDescending(b => b.FavoritedBy.Count)
                 : query.OrderBy(b => b.FavoritedBy.Count),
-            _ => query.OrderByDescending(b => b.CreatedAt) // Default: newest first
+            _ => query.OrderByDescending(b => b.Priority).ThenByDescending(b => b.CreatedAt)
         };
 
         return await PaginateAsync(query, page, pageSize, userId);
     }
 
-    public async Task<BookResponse> UpdateBookAsync(int bookId, UpdateBookRequest request, int userId)
+    public async Task<BookResponse> UpdateBookAsync(long bookId, UpdateBookRequest request, long userId, string userType)
     {
-        var book = await _db.Books.FindAsync(bookId)
+        var book = await _db.Books
+            .Include(b => b.BookCategories)
+            .Include(b => b.CoverAsset)
+            .FirstOrDefaultAsync(b => b.Id == bookId && !b.IsDeleted)
             ?? throw new KeyNotFoundException("Book not found.");
 
-        // Only the user who added the book can update it
-        if (book.AddedByUserId != userId)
+        if (book.AddedByUserId != userId && !IsStaff(userType))
             throw new UnauthorizedAccessException("You can only edit books you added.");
 
-        // Check duplicate ISBN (if changing)
-        if (!string.IsNullOrEmpty(request.Isbn) && request.Isbn != book.Isbn)
+        if (!string.IsNullOrWhiteSpace(request.Isbn) && request.Isbn.Trim() != book.Isbn)
         {
-            if (await _db.Books.AnyAsync(b => b.Isbn == request.Isbn && b.Id != bookId))
+            var isbn = request.Isbn.Trim();
+            if (await _db.Books.AnyAsync(b => b.Isbn == isbn && b.Id != bookId))
                 throw new InvalidOperationException("A book with this ISBN already exists.");
+            book.Isbn = isbn;
         }
 
-        // Update only provided fields (partial update)
         if (request.Title is not null) book.Title = request.Title.Trim();
-        if (request.Author is not null) book.Author = request.Author.Trim();
+        if (request.Author is not null) book.Author = await GetOrCreateAuthorAsync(request.Author.Trim());
         if (request.Description is not null) book.Description = request.Description.Trim();
-        if (request.Isbn is not null) book.Isbn = request.Isbn.Trim();
-        if (request.CoverImageUrl is not null) book.CoverImageUrl = request.CoverImageUrl.Trim();
+        if (request.CoverImageUrl is not null)
+        {
+            if (book.CoverAsset is not null)
+                book.CoverAsset.Url = request.CoverImageUrl.Trim();
+            else
+                book.CoverAsset = new Asset { Url = request.CoverImageUrl.Trim(), Type = "cover", CreatedAt = DateTime.UtcNow };
+        }
         if (request.PageCount.HasValue) book.PageCount = request.PageCount;
-        if (request.Genre is not null) book.Genre = request.Genre.Trim();
         if (request.Language is not null) book.Language = request.Language.Trim();
-        if (request.PublishedDate.HasValue) book.PublishedDate = request.PublishedDate;
+        if (request.PublishedDate.HasValue) book.PublishedYear = request.PublishedDate.Value.Year;
 
+        if (request.Genre is not null && !string.IsNullOrWhiteSpace(request.Genre))
+        {
+            var category = await GetOrCreateCategoryAsync(request.Genre.Trim());
+            if (!book.BookCategories.Any(bc => bc.CategoryId == category.Id))
+            {
+                book.BookCategories.Clear();
+                book.BookCategories.Add(new BookCategory
+                {
+                    BookId = book.Id,
+                    Category = category,
+                    SortOrder = 0,
+                    CreatedAt = DateTime.UtcNow
+                });
+            }
+        }
+
+        book.UpdatedByUserId = userId;
         book.UpdatedAt = DateTime.UtcNow;
 
         await _db.SaveChangesAsync();
-
         _logger.LogInformation("Book {BookId} updated by user {UserId}", bookId, userId);
 
-        return await GetBookByIdAsync(bookId, userId);
+        return await GetBookByIdAsync(bookId, userId, userType);
     }
 
-    public async Task DeleteBookAsync(int bookId, int userId)
+    public async Task DeleteBookAsync(long bookId, long userId, string userType)
     {
-        var book = await _db.Books.FindAsync(bookId)
+        var book = await _db.Books.FirstOrDefaultAsync(b => b.Id == bookId && !b.IsDeleted)
             ?? throw new KeyNotFoundException("Book not found.");
 
-        if (book.AddedByUserId != userId)
+        if (book.AddedByUserId != userId && !IsStaff(userType))
             throw new UnauthorizedAccessException("You can only delete books you added.");
 
-        _db.Books.Remove(book);
+        book.IsDeleted = true;
+        book.UpdatedByUserId = userId;
+        book.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
 
-        _logger.LogInformation("Book {BookId} deleted by user {UserId}", bookId, userId);
+        _logger.LogInformation("Book {BookId} soft-deleted by user {UserId}", bookId, userId);
     }
 
     // ────────────── FAVORITES ──────────────
 
-    public async Task<BookResponse> ToggleFavoriteAsync(int bookId, int userId)
+    public async Task<BookResponse> ToggleFavoriteAsync(long bookId, long userId, string? userType)
     {
-        var book = await _db.Books.FindAsync(bookId)
-            ?? throw new KeyNotFoundException("Book not found.");
+        var exists = await _db.Books.AnyAsync(b => b.Id == bookId && !b.IsDeleted);
+        if (!exists) throw new KeyNotFoundException("Book not found.");
 
         var existing = await _db.UserFavorites
             .FirstOrDefaultAsync(uf => uf.UserId == userId && uf.BookId == bookId);
@@ -174,23 +226,25 @@ public class BookService : IBookService
             {
                 UserId = userId,
                 BookId = bookId,
+                DisplayOrder = 0,
                 CreatedAt = DateTime.UtcNow
             });
             _logger.LogInformation("User {UserId} favorited book {BookId}", userId, bookId);
         }
 
         await _db.SaveChangesAsync();
-        return await GetBookByIdAsync(bookId, userId);
+        return await GetBookByIdAsync(bookId, userId, userType);
     }
 
-    public async Task<PaginatedResponse<BookResponse>> GetFavoritesAsync(int userId, int page, int pageSize)
+    public async Task<PaginatedResponse<BookResponse>> GetFavoritesAsync(long userId, int page, int pageSize)
     {
-        var query = _db.Books
-            .Include(b => b.AddedByUser)
-            .Include(b => b.FavoritedBy)
-            .Include(b => b.ReadingProgress)
-            .Where(b => b.FavoritedBy.Any(uf => uf.UserId == userId))
-            .OrderByDescending(b => b.FavoritedBy
+        var query = BaseBookQuery()
+            .Where(b => !b.IsDeleted && b.FavoritedBy.Any(uf => uf.UserId == userId))
+            .OrderBy(b => b.FavoritedBy
+                .Where(uf => uf.UserId == userId)
+                .Select(uf => uf.DisplayOrder)
+                .FirstOrDefault())
+            .ThenByDescending(b => b.FavoritedBy
                 .Where(uf => uf.UserId == userId)
                 .Select(uf => uf.CreatedAt)
                 .FirstOrDefault());
@@ -201,101 +255,225 @@ public class BookService : IBookService
     // ────────────── READING PROGRESS ──────────────
 
     public async Task<ReadingProgressResponse> UpdateReadingProgressAsync(
-        int bookId, UpdateReadingProgressRequest request, int userId)
+        long bookId, UpdateReadingProgressRequest request, long userId)
     {
-        var book = await _db.Books.FindAsync(bookId)
+        var book = await _db.Books.FirstOrDefaultAsync(b => b.Id == bookId && !b.IsDeleted)
             ?? throw new KeyNotFoundException("Book not found.");
 
-        var progress = await _db.ReadingProgress
-            .FirstOrDefaultAsync(rp => rp.UserId == userId && rp.BookId == bookId);
+        var userBook = await _db.UserBooks
+            .Include(ub => ub.ReadingSessions)
+            .FirstOrDefaultAsync(ub => ub.UserId == userId && ub.BookId == bookId);
 
-        if (progress is null)
+        if (userBook is null)
         {
-            progress = new ReadingProgress
+            userBook = new UserBook
             {
                 UserId = userId,
                 BookId = bookId,
-                StartedAt = DateTime.UtcNow
+                ReadStatus = "to_read",
+                StartDate = DateTime.UtcNow,
+                CreatedAt = DateTime.UtcNow,
+                UpdatedAt = DateTime.UtcNow
             };
-            _db.ReadingProgress.Add(progress);
+            _db.UserBooks.Add(userBook);
         }
 
-        if (request.CurrentPage.HasValue) progress.CurrentPage = request.CurrentPage.Value;
         if (request.Status.HasValue)
         {
-            progress.Status = (ReadingStatus)request.Status.Value;
-            if (progress.Status == ReadingStatus.Finished)
-                progress.FinishedAt = DateTime.UtcNow;
+            userBook.ReadStatus = ToDbStatus(request.Status.Value);
+            if (userBook.ReadStatus == "finished")
+                userBook.EndDate = DateTime.UtcNow;
         }
-        if (request.UserRating.HasValue) progress.UserRating = request.UserRating;
-        if (request.Notes is not null) progress.Notes = request.Notes;
+        userBook.UpdatedAt = DateTime.UtcNow;
 
-        progress.UpdatedAt = DateTime.UtcNow;
+        ReadingSession? session = userBook.ReadingSessions
+            .Where(rs => !rs.IsDeleted)
+            .OrderByDescending(rs => rs.StartTime)
+            .FirstOrDefault();
 
-        // Recalculate book's average rating from all user ratings
-        await RecalculateBookRating(bookId);
+        if (request.CurrentPage.HasValue && request.CurrentPage.Value >= 1)
+        {
+            if (session is null)
+            {
+                session = new ReadingSession
+                {
+                    UserId = userId,
+                    BookId = bookId,
+                    UserBook = userBook,
+                    SessionStatus = userBook.ReadStatus == "finished" ? "completed" : "active",
+                    StartTime = DateTime.UtcNow,
+                    LastPage = request.CurrentPage.Value,
+                    PagesReadInSession = request.CurrentPage.Value,
+                    UpdatedAt = DateTime.UtcNow
+                };
+                _db.ReadingSessions.Add(session);
+            }
+            else
+            {
+                if (request.CurrentPage.Value > session.LastPage)
+                    session.PagesReadInSession += request.CurrentPage.Value - session.LastPage;
+                session.LastPage = request.CurrentPage.Value;
+                session.SessionStatus = userBook.ReadStatus == "finished" ? "completed" : "active";
+                if (userBook.ReadStatus == "finished") session.EndTime = DateTime.UtcNow;
+                session.UpdatedAt = DateTime.UtcNow;
+            }
+        }
 
+        BookReview? review = await _db.Reviews
+            .FirstOrDefaultAsync(r => r.UserId == userId && r.BookId == bookId);
+
+        if (request.UserRating.HasValue)
+        {
+            if (review is null)
+            {
+                review = new BookReview
+                {
+                    UserId = userId,
+                    BookId = bookId,
+                    Rating = (short)request.UserRating.Value,
+                    Content = request.Notes ?? string.Empty,
+                    CreatedAt = DateTime.UtcNow,
+                    UpdatedAt = DateTime.UtcNow
+                };
+                _db.Reviews.Add(review);
+            }
+            else
+            {
+                review.Rating = (short)request.UserRating.Value;
+                if (request.Notes is not null) review.Content = request.Notes;
+                review.IsDeleted = false;
+                review.UpdatedAt = DateTime.UtcNow;
+            }
+        }
+        else if (request.Notes is not null)
+        {
+            if (review is not null)
+            {
+                review.Content = request.Notes;
+                review.UpdatedAt = DateTime.UtcNow;
+            }
+            else
+            {
+                _db.BookAnnotations.Add(new BookAnnotation
+                {
+                    UserId = userId,
+                    BookId = bookId,
+                    PageNumber = Math.Max(1, request.CurrentPage ?? session?.LastPage ?? 1),
+                    AnnotationType = "note",
+                    Text = request.Notes,
+                    CreatedAt = DateTime.UtcNow,
+                    UpdatedAt = DateTime.UtcNow
+                });
+            }
+        }
+
+        // PostgreSQL trigger `trg_reviews_recalc_book_rating` keeps `books.average_rating` accurate
         await _db.SaveChangesAsync();
 
-        return MapProgressToResponse(progress, book.PageCount);
+        var latestNote = review?.Content;
+        return MapProgressToResponse(userBook, session, review, latestNote, book.PageCount);
     }
 
     public async Task<PaginatedResponse<BookResponse>> GetMyBooksAsync(
-        int userId, int? statusFilter, int page, int pageSize)
+        long userId, int? statusFilter, int page, int pageSize)
     {
-        var query = _db.Books
-            .Include(b => b.AddedByUser)
-            .Include(b => b.FavoritedBy)
-            .Include(b => b.ReadingProgress)
-            .Where(b => b.ReadingProgress.Any(rp => rp.UserId == userId))
-            .AsQueryable();
+        var query = BaseBookQuery()
+            .Where(b => !b.IsDeleted && b.UserBooks.Any(ub => ub.UserId == userId && !ub.IsDeleted));
 
         if (statusFilter.HasValue)
         {
-            var status = (ReadingStatus)statusFilter.Value;
-            query = query.Where(b => b.ReadingProgress
-                .Any(rp => rp.UserId == userId && rp.Status == status));
+            var dbStatus = ToDbStatus(statusFilter.Value);
+            query = query.Where(b => b.UserBooks.Any(ub =>
+                ub.UserId == userId && !ub.IsDeleted && ub.ReadStatus == dbStatus));
         }
 
-        query = query.OrderByDescending(b => b.ReadingProgress
-            .Where(rp => rp.UserId == userId)
-            .Select(rp => rp.UpdatedAt)
+        query = query.OrderByDescending(b => b.UserBooks
+            .Where(ub => ub.UserId == userId && !ub.IsDeleted)
+            .Select(ub => ub.UpdatedAt)
             .FirstOrDefault());
 
         return await PaginateAsync(query, page, pageSize, userId);
     }
 
-    // ────────────── GENRES ──────────────
+    // ────────────── CATEGORIES / GENRES ──────────────
 
     public async Task<List<string>> GetGenresAsync()
     {
-        return await _db.Books
-            .Where(b => b.Genre != null)
-            .Select(b => b.Genre!)
-            .Distinct()
-            .OrderBy(g => g)
+        return await _db.Categories
+            .Where(c => c.IsVisible)
+            .OrderByDescending(c => c.Priority)
+            .ThenBy(c => c.SortOrder)
+            .ThenBy(c => c.Name)
+            .Select(c => c.Name)
             .ToListAsync();
     }
 
     // ────────────── HELPERS ──────────────
 
-    private static BookResponse MapToResponse(Book book, int? userId)
+    private IQueryable<Book> BaseBookQuery()
+        => _db.Books
+            .Include(b => b.Author)
+            .Include(b => b.CoverAsset)
+            .Include(b => b.AddedByUser)
+            .Include(b => b.BookCategories).ThenInclude(bc => bc.Category)
+            .Include(b => b.FavoritedBy)
+            .Include(b => b.UserBooks).ThenInclude(ub => ub.ReadingSessions)
+            .Include(b => b.Reviews);
+
+    private async Task<Author> GetOrCreateAuthorAsync(string name)
     {
+        var existing = await _db.Authors.FirstOrDefaultAsync(a => EF.Functions.ILike(a.Name, name));
+        if (existing is not null) return existing;
+
+        var author = new Author { Name = name, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
+        _db.Authors.Add(author);
+        return author;
+    }
+
+    private async Task<Category> GetOrCreateCategoryAsync(string name)
+    {
+        var existing = await _db.Categories.FirstOrDefaultAsync(c => EF.Functions.ILike(c.Name, name));
+        if (existing is not null) return existing;
+
+        var category = new Category
+        {
+            Name = name,
+            IsVisible = true,
+            Priority = 0,
+            SortOrder = 0,
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow
+        };
+        _db.Categories.Add(category);
+        return category;
+    }
+
+    private static BookResponse MapToResponse(Book book, long? userId)
+    {
+        var firstCategory = book.BookCategories
+            .OrderBy(bc => bc.SortOrder)
+            .Select(bc => bc.Category.Name)
+            .FirstOrDefault();
+
         var response = new BookResponse
         {
             Id = book.Id,
             Title = book.Title,
-            Author = book.Author,
+            Author = book.Author?.Name ?? string.Empty,
             Description = book.Description,
             Isbn = book.Isbn,
-            CoverImageUrl = book.CoverImageUrl,
+            CoverImageUrl = book.CoverAsset?.Url,
             PageCount = book.PageCount,
-            Genre = book.Genre,
+            Genre = firstCategory,
             Language = book.Language,
-            PublishedDate = book.PublishedDate,
-            Rating = book.Rating,
+            PublishedDate = book.PublishedYear.HasValue
+                ? new DateTime(book.PublishedYear.Value, 1, 1, 0, 0, 0, DateTimeKind.Utc)
+                : null,
+            Rating = book.AverageRating,
+            Priority = book.Priority,
+            ApprovalStatus = book.ApprovalStatus,
             CreatedAt = book.CreatedAt,
-            AddedByUsername = book.AddedByUser?.Username ?? "unknown",
+            AddedByUsername = book.AddedByUser?.Username ?? "NRP Catalog",
             FavoriteCount = book.FavoritedBy.Count
         };
 
@@ -303,47 +481,63 @@ public class BookService : IBookService
         {
             response.IsFavorited = book.FavoritedBy.Any(uf => uf.UserId == userId.Value);
 
-            var progress = book.ReadingProgress
-                .FirstOrDefault(rp => rp.UserId == userId.Value);
-            if (progress is not null)
-                response.MyReadingProgress = MapProgressToResponse(progress, book.PageCount);
+            var userBook = book.UserBooks.FirstOrDefault(ub => ub.UserId == userId.Value && !ub.IsDeleted);
+            if (userBook is not null)
+            {
+                var session = userBook.ReadingSessions
+                    .Where(rs => !rs.IsDeleted)
+                    .OrderByDescending(rs => rs.StartTime)
+                    .FirstOrDefault();
+                var review = book.Reviews.FirstOrDefault(r => r.UserId == userId.Value && !r.IsDeleted);
+                response.MyReadingProgress = MapProgressToResponse(userBook, session, review, review?.Content, book.PageCount);
+            }
         }
 
         return response;
     }
 
-    private static ReadingProgressResponse MapProgressToResponse(ReadingProgress progress, int? totalPages)
+    private static ReadingProgressResponse MapProgressToResponse(
+        UserBook userBook, ReadingSession? session, BookReview? review, string? notes, int? totalPages)
     {
+        var currentPage = session?.LastPage ?? 0;
         return new ReadingProgressResponse
         {
-            CurrentPage = progress.CurrentPage,
-            Status = progress.Status.ToString(),
-            UserRating = progress.UserRating,
-            Notes = progress.Notes,
+            CurrentPage = currentPage,
+            Status = FromDbStatus(userBook.ReadStatus),
+            UserRating = review?.Rating,
+            Notes = notes,
             PercentComplete = totalPages > 0
-                ? Math.Round((double)progress.CurrentPage / totalPages.Value * 100, 1)
+                ? Math.Round(Math.Min(100.0, (double)currentPage / totalPages.Value * 100), 1)
                 : 0,
-            StartedAt = progress.StartedAt,
-            FinishedAt = progress.FinishedAt
+            StartedAt = userBook.StartDate,
+            FinishedAt = userBook.EndDate
         };
     }
 
-    private async Task RecalculateBookRating(int bookId)
-    {
-        var ratings = await _db.ReadingProgress
-            .Where(rp => rp.BookId == bookId && rp.UserRating.HasValue)
-            .Select(rp => rp.UserRating!.Value)
-            .ToListAsync();
+    private static bool IsStaff(string? userType)
+        => userType is "admin" or "coordinator";
 
-        var book = await _db.Books.FindAsync(bookId);
-        if (book is not null)
-        {
-            book.Rating = ratings.Count > 0 ? Math.Round(ratings.Average(), 1) : null;
-        }
-    }
+    private static string ToDbStatus(int status) => status switch
+    {
+        0 => "to_read",
+        1 => "reading",
+        2 => "finished",
+        3 => "dropped",
+        _ => "to_read"
+    };
+
+    private static string FromDbStatus(string dbStatus) => dbStatus switch
+    {
+        "to_read" => "WantToRead",
+        "reading" => "Reading",
+        "finished" => "Finished",
+        "dropped" => "Dropped",
+        "wishlist" => "Wishlist",
+        _ => dbStatus
+    };
 
     private static async Task<PaginatedResponse<BookResponse>> PaginateAsync(
-        IQueryable<Book> query, int page, int pageSize, int? userId)
+        IQueryable<Book> query, int page, int pageSize, long? userId)
     {
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 50);
@@ -368,4 +562,3 @@ public class BookService : IBookService
         };
     }
 }
-

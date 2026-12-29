@@ -1,4 +1,5 @@
 using System.IdentityModel.Tokens.Jwt;
+using System.Net;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -7,12 +8,6 @@ using MyApi.Models;
 
 namespace MyApi.Services;
 
-/// <summary>
-/// Creates JWT access tokens and secure refresh tokens.
-/// 
-/// Access Token: Short-lived (15 min), sent with every request.
-/// Refresh Token: Long-lived (7 days), used only to get new access tokens.
-/// </summary>
 public class TokenService : ITokenService
 {
     private readonly IConfiguration _config;
@@ -22,9 +17,6 @@ public class TokenService : ITokenService
         _config = config;
     }
 
-    /// <summary>
-    /// Generate a short-lived JWT access token (15 minutes).
-    /// </summary>
     public string GenerateAccessToken(User user)
     {
         var claims = new List<Claim>
@@ -32,14 +24,15 @@ public class TokenService : ITokenService
             new(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new(ClaimTypes.Name, user.Username),
             new(ClaimTypes.Email, user.Email),
-            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()) // Unique token ID
+            new(ClaimTypes.Role, user.UserType),
+            new("user_type", user.UserType),
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
         };
 
-        var key = new SymmetricSecurityKey(
-            Encoding.UTF8.GetBytes(_config["Jwt:Key"]!));
-
+        var keyString = _config["Jwt:Key"]
+            ?? throw new InvalidOperationException("Jwt:Key is not configured.");
+        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(keyString));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
-
         var expiresMinutes = int.Parse(_config["Jwt:AccessTokenExpirationMinutes"] ?? "15");
 
         var token = new JwtSecurityToken(
@@ -53,21 +46,25 @@ public class TokenService : ITokenService
         return new JwtSecurityTokenHandler().WriteToken(token);
     }
 
-    /// <summary>
-    /// Generate a cryptographically secure refresh token.
-    /// Unlike JWT, this is just a random string — the server validates it
-    /// by looking it up in the database.
-    /// </summary>
-    public RefreshToken GenerateRefreshToken(string ipAddress)
+    public RefreshToken GenerateRefreshToken(string ipAddress, string? userAgent = null)
     {
         var expirationDays = int.Parse(_config["Jwt:RefreshTokenExpirationDays"] ?? "7");
+        var rawToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
 
         return new RefreshToken
         {
-            Token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64)),
+            PlainTextToken = rawToken,
+            TokenHash = HashToken(rawToken),
             ExpiresAt = DateTime.UtcNow.AddDays(expirationDays),
             CreatedAt = DateTime.UtcNow,
-            CreatedByIp = ipAddress
+            CreatedByIp = IPAddress.TryParse(ipAddress, out var ip) ? ip : null,
+            UserAgent = userAgent is { Length: > 256 } ? userAgent[..256] : userAgent
         };
+    }
+
+    public string HashToken(string rawToken)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(rawToken));
+        return Convert.ToHexStringLower(bytes);
     }
 }
