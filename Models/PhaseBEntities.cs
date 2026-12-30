@@ -39,15 +39,20 @@ public class BookSubmission
     public long Id { get; set; }
     public long UserId { get; set; }
     public long? BookId { get; set; }
+    public long? CategoryId { get; set; }
+    public Category? Category { get; set; }
+    public long? SeasonId { get; set; }
     public string Title { get; set; } = string.Empty;
     public string AuthorName { get; set; } = string.Empty;
     public string? Publisher { get; set; }
     public int? PublishedYear { get; set; }
     public int PageCount { get; set; }
+    public DateOnly? ReadingCompletedAt { get; set; }
     public string Summary { get; set; } = string.Empty;
     public string KeyInsights { get; set; } = string.Empty;
     public int SummaryWordCount { get; set; }
     public string SubmissionStatus { get; set; } = "pending";
+    public bool IsDeleted { get; set; }
     public DateTime SubmittedAt { get; set; } = DateTime.UtcNow;
     public long? ReviewedBy { get; set; }
     public DateTime? ReviewedAt { get; set; }
@@ -213,6 +218,7 @@ public class CompetitionQuota
     public long CategoryId { get; set; }
     public CompetitionCategory Category { get; set; } = null!;
     public int RequiredBooksCount { get; set; }
+    public int? MaxBooksCount { get; set; }
     public int? RequiredPagesCount { get; set; }
     public int MinSummaryWordCount { get; set; }
     public int PrizeDiamondEgp { get; set; }

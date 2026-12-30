@@ -163,10 +163,15 @@ try
     {
         options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 
-        // Return proper JSON for rate-limited requests
+        // Return proper JSON for rate-limited requests (fail fast with Retry-After)
         options.OnRejected = async (context, cancellationToken) =>
         {
             context.HttpContext.Response.ContentType = "application/json";
+            if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+                context.HttpContext.Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds)).ToString();
+            else
+                context.HttpContext.Response.Headers.RetryAfter = "60";
+
             var response = new
             {
                 success = false,
@@ -181,7 +186,7 @@ try
                 cancellationToken);
         };
 
-        // General API rate limit: 100 requests per minute per IP
+        // General API rate limit: 100 requests per minute per IP (QueueLimit=0 -> fail fast 429)
         options.AddPolicy("general", httpContext =>
             RateLimitPartition.GetFixedWindowLimiter(
                 partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
@@ -190,7 +195,7 @@ try
                     PermitLimit = 100,
                     Window = TimeSpan.FromMinutes(1),
                     QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
-                    QueueLimit = 5
+                    QueueLimit = 0
                 }));
 
         // Strict rate limit for auth endpoints: 10 requests per minute per IP

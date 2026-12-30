@@ -59,6 +59,108 @@ public class ExtrasController : ControllerBase
         return Ok(ApiResponse<ActivityStatsCombinedDto>.Ok(new ActivityStatsCombinedDto { Stats = stats, CachedActivity = cached }));
     }
 
+    [Authorize]
+    [HttpGet("activity/reader-dna")]
+    [Tags("Engagement")]
+    [ProducesResponseType(typeof(ApiResponse<ReaderDnaResponse>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetMyReaderDna()
+    {
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized(ApiResponse.Fail("Invalid token.", 401));
+
+        var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId.Value);
+        if (user is null) return NotFound(ApiResponse.Fail("User not found.", 404));
+
+        var bookIds = await _db.UserBooks.AsNoTracking()
+            .Where(ub => ub.UserId == userId.Value && !ub.IsDeleted)
+            .Select(ub => ub.BookId)
+            .ToListAsync();
+
+        var catDist = new List<CategoryShareDto>();
+        if (bookIds.Count > 0)
+        {
+            var groups = await _db.BookCategories.AsNoTracking()
+                .Where(bc => bookIds.Contains(bc.BookId))
+                .GroupBy(bc => new { bc.CategoryId, bc.Category.Name, bc.Category.NameAr })
+                .Select(g => new { g.Key.CategoryId, g.Key.Name, g.Key.NameAr, Count = g.Count() })
+                .OrderByDescending(g => g.Count)
+                .ToListAsync();
+            var total = groups.Sum(g => g.Count);
+            if (total > 0)
+            {
+                catDist = groups.Select(g => new CategoryShareDto
+                {
+                    CategoryId = g.CategoryId,
+                    Name = g.Name,
+                    NameAr = g.NameAr,
+                    BookCount = g.Count,
+                    Percentage = Math.Round((double)g.Count / total * 100.0, 1)
+                }).ToList();
+            }
+        }
+
+        var since16Weeks = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-111));
+        var activity = await _db.UserDailyActivities.AsNoTracking()
+            .Where(a => a.UserId == userId.Value && a.ActivityDate >= since16Weeks)
+            .OrderBy(a => a.ActivityDate)
+            .Select(a => new WeeklyActivityPointDto
+            {
+                ActivityDate = a.ActivityDate,
+                MinutesRead = a.MinutesRead,
+                PagesRead = a.PagesRead,
+                SessionsCount = a.SessionsCount
+            }).ToListAsync();
+
+        var totalMinutes = await _db.UserDailyActivities.AsNoTracking()
+            .Where(a => a.UserId == userId.Value).SumAsync(a => a.MinutesRead);
+        var booksCount = bookIds.Count;
+        var nextTierTarget = user.Points < 500 ? 500 : user.Points < 2000 ? 2000 : user.Points < 5000 ? 5000 : 10000;
+
+        return Ok(ApiResponse<ReaderDnaResponse>.Ok(new ReaderDnaResponse
+        {
+            UserId = user.Id,
+            FullName = user.FullName,
+            Username = user.Username,
+            Points = user.Points,
+            LevelNumber = user.LevelNumber,
+            TierLevel = user.TierLevel,
+            BooksCount = booksCount,
+            TotalReadingHours = Math.Round(totalMinutes / 60.0, 1),
+            NextTierPointsTarget = nextTierTarget,
+            CategoryDistribution = catDist,
+            JourneyMilestones =
+            [
+                new AdventureMilestoneDto { TargetBooks = 0, Label = "Start", IsReached = true },
+                new AdventureMilestoneDto { TargetBooks = 10, Label = "10 Books", IsReached = booksCount >= 10 },
+                new AdventureMilestoneDto { TargetBooks = 24, Label = "Explorer (24 Books)", IsReached = booksCount >= 24 },
+                new AdventureMilestoneDto { TargetBooks = 50, Label = "50 Books", IsReached = booksCount >= 50 },
+                new AdventureMilestoneDto { TargetBooks = 100, Label = "Legend (100 Books)", IsReached = booksCount >= 100 }
+            ],
+            Last16WeeksActivity = activity
+        }));
+    }
+
+    [Authorize]
+    [HttpPut("books/my/favorites/reorder")]
+    [Tags("Books")]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
+    public async Task<IActionResult> ReorderMyFavorites([FromBody] ReorderFavoritesRequest request)
+    {
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized(ApiResponse.Fail("Invalid token.", 401));
+
+        var favs = await _db.UserFavorites.Where(f => f.UserId == userId.Value).ToListAsync();
+        var map = favs.ToDictionary(f => f.BookId);
+        var order = 0;
+        foreach (var bid in request.OrderedBookIds.Distinct())
+        {
+            if (map.TryGetValue(bid, out var fav))
+                fav.DisplayOrder = order++;
+        }
+        await _db.SaveChangesAsync();
+        return Ok(ApiResponse.Ok("Favorites order updated."));
+    }
+
     // ── Streak Recovery ──
     [Authorize]
     [HttpPost("activity/streak/recover")]

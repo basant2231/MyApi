@@ -162,6 +162,85 @@ public class InstitutionsController : ControllerBase
         }, "Institutional profile updated."));
     }
 
+    [Authorize]
+    [HttpGet("profile/interests")]
+    [ProducesResponseType(typeof(ApiResponse<List<CategoryResponse>>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetMyInterests()
+    {
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized(ApiResponse.Fail("Invalid token.", 401));
+
+        var rows = await _db.UserFavoriteCategories.AsNoTracking()
+            .Include(f => f.Category)
+            .Where(f => f.UserId == userId.Value)
+            .OrderByDescending(f => f.Category.Priority).ThenBy(f => f.Category.SortOrder)
+            .Select(f => new CategoryResponse
+            {
+                Id = f.Category.Id,
+                ParentCategoryId = f.Category.ParentCategoryId,
+                Name = f.Category.Name,
+                NameAr = f.Category.NameAr,
+                NameEn = f.Category.NameEn,
+                Description = f.Category.Description,
+                IsVisible = f.Category.IsVisible,
+                Priority = f.Category.Priority,
+                SortOrder = f.Category.SortOrder,
+                IsFavorited = true
+            }).ToListAsync();
+
+        return Ok(ApiResponse<List<CategoryResponse>>.Ok(rows));
+    }
+
+    [Authorize]
+    [HttpPut("profile/interests")]
+    [ProducesResponseType(typeof(ApiResponse<List<CategoryResponse>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> SaveMyInterests([FromBody] UpdateUserInterestsRequest request)
+    {
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized(ApiResponse.Fail("Invalid token.", 401));
+
+        var distinctIds = request.CategoryIds.Distinct().ToList();
+        var validCategories = await _db.Categories.AsNoTracking()
+            .Where(c => distinctIds.Contains(c.Id) && c.IsVisible)
+            .ToListAsync();
+        if (validCategories.Count != distinctIds.Count)
+            return BadRequest(ApiResponse.Fail("One or more selected categories do not exist or are hidden."));
+
+        await using var tx = await _db.Database.BeginTransactionAsync();
+        var existing = await _db.UserFavoriteCategories.Where(f => f.UserId == userId.Value).ToListAsync();
+        _db.UserFavoriteCategories.RemoveRange(existing);
+        foreach (var catId in distinctIds)
+        {
+            _db.UserFavoriteCategories.Add(new UserFavoriteCategory
+            {
+                UserId = userId.Value,
+                CategoryId = catId,
+                CreatedAt = DateTime.UtcNow
+            });
+        }
+        await _db.SaveChangesAsync();
+        await tx.CommitAsync();
+
+        var response = validCategories
+            .OrderByDescending(c => c.Priority).ThenBy(c => c.SortOrder)
+            .Select(c => new CategoryResponse
+            {
+                Id = c.Id,
+                ParentCategoryId = c.ParentCategoryId,
+                Name = c.Name,
+                NameAr = c.NameAr,
+                NameEn = c.NameEn,
+                Description = c.Description,
+                IsVisible = c.IsVisible,
+                Priority = c.Priority,
+                SortOrder = c.SortOrder,
+                IsFavorited = true
+            }).ToList();
+
+        return Ok(ApiResponse<List<CategoryResponse>>.Ok(response, "Reading interests saved."));
+    }
+
     private long? GetUserId()
     {
         var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;

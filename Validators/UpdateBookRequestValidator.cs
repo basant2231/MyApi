@@ -15,6 +15,10 @@ public class UpdateBookRequestValidator : AbstractValidator<UpdateBookRequest>
             .MaximumLength(100).WithMessage("Author must not exceed 100 characters.")
             .When(x => x.Author is not null);
 
+        RuleFor(x => x.Publisher)
+            .MaximumLength(150).WithMessage("Publisher must not exceed 150 characters.")
+            .When(x => x.Publisher is not null);
+
         RuleFor(x => x.Description)
             .MaximumLength(2000).WithMessage("Description must not exceed 2000 characters.")
             .When(x => x.Description is not null);

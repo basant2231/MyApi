@@ -268,6 +268,8 @@ public class AppDbContext : DbContext
             e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
             e.Property(x => x.ParentCategoryId).HasColumnName("parent_category_id");
             e.Property(x => x.Name).HasColumnName("name").HasMaxLength(100).IsRequired();
+            e.Property(x => x.NameAr).HasColumnName("name_ar").HasMaxLength(100);
+            e.Property(x => x.NameEn).HasColumnName("name_en").HasMaxLength(100);
             e.Property(x => x.Description).HasColumnName("description");
             e.Property(x => x.IsVisible).HasColumnName("is_visible");
             e.Property(x => x.Priority).HasColumnName("priority");
@@ -518,21 +520,26 @@ public class AppDbContext : DbContext
             e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
             e.Property(x => x.UserId).HasColumnName("user_id");
             e.Property(x => x.BookId).HasColumnName("book_id");
+            e.Property(x => x.CategoryId).HasColumnName("category_id");
+            e.Property(x => x.SeasonId).HasColumnName("season_id");
             e.Property(x => x.Title).HasColumnName("title").HasMaxLength(200).IsRequired();
             e.Property(x => x.AuthorName).HasColumnName("author_name").HasMaxLength(150).IsRequired();
             e.Property(x => x.Publisher).HasColumnName("publisher").HasMaxLength(150);
             e.Property(x => x.PublishedYear).HasColumnName("published_year");
             e.Property(x => x.PageCount).HasColumnName("page_count");
+            e.Property(x => x.ReadingCompletedAt).HasColumnName("reading_completed_at");
             e.Property(x => x.Summary).HasColumnName("summary").IsRequired();
             e.Property(x => x.KeyInsights).HasColumnName("key_insights").IsRequired();
             e.Property(x => x.SummaryWordCount).HasColumnName("summary_word_count");
             e.Property(x => x.SubmissionStatus).HasColumnName("submission_status").HasMaxLength(20).IsRequired();
+            e.Property(x => x.IsDeleted).HasColumnName("is_deleted");
             e.Property(x => x.SubmittedAt).HasColumnName("submitted_at");
             e.Property(x => x.ReviewedBy).HasColumnName("reviewed_by");
             e.Property(x => x.ReviewedAt).HasColumnName("reviewed_at");
             e.Property(x => x.RejectionReason).HasColumnName("rejection_reason");
             e.Property(x => x.Version).HasColumnName("version");
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+            e.HasOne(x => x.Category).WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.SetNull);
             e.HasMany(x => x.Assets).WithOne(a => a.Submission).HasForeignKey(a => a.SubmissionId).OnDelete(DeleteBehavior.Cascade);
         });
 
@@ -698,6 +705,7 @@ public class AppDbContext : DbContext
             e.Property(x => x.SeasonId).HasColumnName("season_id");
             e.Property(x => x.CategoryId).HasColumnName("category_id");
             e.Property(x => x.RequiredBooksCount).HasColumnName("required_books_count");
+            e.Property(x => x.MaxBooksCount).HasColumnName("max_books_count");
             e.Property(x => x.RequiredPagesCount).HasColumnName("required_pages_count");
             e.Property(x => x.MinSummaryWordCount).HasColumnName("min_summary_word_count");
             e.Property(x => x.PrizeDiamondEgp).HasColumnName("prize_diamond_egp");

@@ -139,6 +139,49 @@ public class SeasonsController : ControllerBase
     }
 
     [Authorize(Policy = "RequireAdmin")]
+    [HttpPatch("seasons/{id:long}/stages/{stageId:long}")]
+    [ProducesResponseType(typeof(ApiResponse<CompetitionStage>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> UpdateStage(long id, long stageId, [FromBody] UpdateSeasonStageRequest request)
+    {
+        var stage = await _db.CompetitionStages.FirstOrDefaultAsync(s => s.Id == stageId && s.SeasonId == id);
+        if (stage is null) return NotFound(ApiResponse.Fail("Stage not found.", 404));
+
+        if (request.IsLocked.HasValue) stage.IsLocked = request.IsLocked.Value;
+        if (request.StartsAt.HasValue) stage.StartsAt = request.StartsAt.Value;
+        if (request.EndsAt.HasValue) stage.EndsAt = request.EndsAt.Value;
+        if (request.ExtendDays.HasValue) stage.EndsAt = stage.EndsAt.AddDays(request.ExtendDays.Value);
+        if (stage.EndsAt < stage.StartsAt)
+            return BadRequest(ApiResponse.Fail("EndsAt must be >= StartsAt."));
+
+        await _db.SaveChangesAsync();
+        return Ok(ApiResponse<CompetitionStage>.Ok(stage, "Competition stage updated."));
+    }
+
+    [Authorize(Policy = "RequireAdmin")]
+    [HttpPatch("seasons/{id:long}/deadlines")]
+    [ProducesResponseType(typeof(ApiResponse<CompetitionSeason>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> UpdateDeadlines(long id, [FromBody] UpdateSeasonDeadlinesRequest request)
+    {
+        var season = await _db.CompetitionSeasons.FindAsync(id);
+        if (season is null) return NotFound(ApiResponse.Fail("Season not found.", 404));
+
+        if (request.RegistrationClosesAt.HasValue) season.RegistrationClosesAt = request.RegistrationClosesAt.Value;
+        if (request.LoggingDeadlineAt.HasValue) season.LoggingDeadlineAt = request.LoggingDeadlineAt.Value;
+        if (request.SemiFinalsDeadlineAt.HasValue) season.SemiFinalsDeadlineAt = request.SemiFinalsDeadlineAt.Value;
+        if (request.FinalsDeadlineAt.HasValue) season.FinalsDeadlineAt = request.FinalsDeadlineAt.Value;
+        if (request.ExtendLoggingDays.HasValue)
+            season.LoggingDeadlineAt = season.LoggingDeadlineAt.AddDays(request.ExtendLoggingDays.Value);
+
+        season.Version++;
+        season.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        return Ok(ApiResponse<CompetitionSeason>.Ok(season, "Competition season deadlines updated."));
+    }
+
+    [Authorize(Policy = "RequireAdmin")]
     [HttpPut("seasons/{id:long}/quotas")]
     [ProducesResponseType(typeof(ApiResponse<CompetitionQuota>), StatusCodes.Status200OK)]
     public async Task<IActionResult> UpsertQuota(long id, [FromBody] UpsertSeasonQuotaRequest request)
@@ -155,6 +198,7 @@ public class SeasonsController : ControllerBase
             _db.CompetitionQuotas.Add(quota);
         }
         quota.RequiredBooksCount = request.RequiredBooksCount;
+        quota.MaxBooksCount = request.MaxBooksCount;
         quota.RequiredPagesCount = request.RequiredPagesCount;
         quota.MinSummaryWordCount = request.MinSummaryWordCount;
         quota.PrizeDiamondEgp = request.PrizeDiamondEgp;

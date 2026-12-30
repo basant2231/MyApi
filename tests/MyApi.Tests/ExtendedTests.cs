@@ -234,4 +234,94 @@ public class ExtendedTests
         Assert.True(commValidator.Validate(new CreateCommunityRequest { Name = "Test", JoinRequirement = "moderated" }).IsValid);
         Assert.True(commValidator.Validate(new CreateCommunityRequest { Name = "Test", JoinRequirement = "invite_only" }).IsValid);
     }
+
+    [Fact]
+    public void CompetitionBookValidators_EnforceDraftBulkAndQuotaRules()
+    {
+        var subVal = new CreateBookSubmissionRequestValidator();
+        Assert.True(subVal.Validate(new CreateBookSubmissionRequest
+        {
+            Title = "Draft Book", AuthorName = "Author", PageCount = 150, IsDraft = true, Summary = "", KeyInsights = ""
+        }).IsValid);
+        Assert.False(subVal.Validate(new CreateBookSubmissionRequest
+        {
+            Title = "Final Book", AuthorName = "Author", PageCount = 150, IsDraft = false, Summary = "", KeyInsights = ""
+        }).IsValid);
+
+        var bulkSubVal = new BulkCreateBookSubmissionsRequestValidator();
+        Assert.False(bulkSubVal.Validate(new BulkCreateBookSubmissionsRequest { Items = [] }).IsValid);
+        Assert.False(bulkSubVal.Validate(new BulkCreateBookSubmissionsRequest
+        {
+            Items = Enumerable.Range(1, 101).Select(i => new CreateBookSubmissionRequest
+            {
+                Title = $"B{i}", AuthorName = "A", PageCount = 100, IsDraft = true
+            }).ToList()
+        }).IsValid);
+        Assert.True(bulkSubVal.Validate(new BulkCreateBookSubmissionsRequest
+        {
+            Items = Enumerable.Range(1, 100).Select(i => new CreateBookSubmissionRequest
+            {
+                Title = $"B{i}", AuthorName = "A", PageCount = 100, IsDraft = true
+            }).ToList()
+        }).IsValid);
+
+        var bulkPortVal = new BulkAddPortfolioItemsRequestValidator();
+        Assert.False(bulkPortVal.Validate(new BulkAddPortfolioItemsRequest { Items = [] }).IsValid);
+        Assert.False(bulkPortVal.Validate(new BulkAddPortfolioItemsRequest
+        {
+            Items = Enumerable.Range(1, 101).Select(i => new AddPortfolioItemRequest
+            {
+                BookId = i, SummaryText = "Valid summary"
+            }).ToList()
+        }).IsValid);
+        Assert.True(bulkPortVal.Validate(new BulkAddPortfolioItemsRequest
+        {
+            Items = Enumerable.Range(1, 50).Select(i => new AddPortfolioItemRequest
+            {
+                BookId = i, SummaryText = "Valid summary"
+            }).ToList()
+        }).IsValid);
+
+        var quotaVal = new UpsertSeasonQuotaRequestValidator();
+        Assert.False(quotaVal.Validate(new UpsertSeasonQuotaRequest
+        {
+            CategoryId = 1, RequiredBooksCount = 30, MaxBooksCount = 20
+        }).IsValid);
+        Assert.True(quotaVal.Validate(new UpsertSeasonQuotaRequest
+        {
+            CategoryId = 1, RequiredBooksCount = 30, MaxBooksCount = null
+        }).IsValid);
+        Assert.True(quotaVal.Validate(new UpsertSeasonQuotaRequest
+        {
+            CategoryId = 1, RequiredBooksCount = 50, MaxBooksCount = 100
+        }).IsValid);
+
+        Assert.False(new AddPortfolioItemRequestValidator().Validate(new AddPortfolioItemRequest { BookId = 1, SummaryText = "" }).IsValid);
+        Assert.False(new UpdatePortfolioItemRequestValidator().Validate(new UpdatePortfolioItemRequest { SummaryText = "" }).IsValid);
+    }
+
+    [Fact]
+    public void GapClosureValidators_EnforceCoordinatorInterestsAndReorderRules()
+    {
+        Assert.False(new UpdateUserInterestsRequestValidator().Validate(new UpdateUserInterestsRequest { CategoryIds = [1, 2] }).IsValid);
+        Assert.False(new UpdateUserInterestsRequestValidator().Validate(new UpdateUserInterestsRequest { CategoryIds = [1, 1, 2] }).IsValid);
+        Assert.True(new UpdateUserInterestsRequestValidator().Validate(new UpdateUserInterestsRequest { CategoryIds = [1, 2, 3] }).IsValid);
+
+        Assert.False(new ReorderFavoritesRequestValidator().Validate(new ReorderFavoritesRequest { OrderedBookIds = [] }).IsValid);
+        Assert.True(new ReorderFavoritesRequestValidator().Validate(new ReorderFavoritesRequest { OrderedBookIds = [5, 2, 9] }).IsValid);
+
+        Assert.False(new UpdateParticipantStatusRequestValidator().Validate(new UpdateParticipantStatusRequest { AccountStatus = "suspended", Reason = "" }).IsValid);
+        Assert.True(new UpdateParticipantStatusRequestValidator().Validate(new UpdateParticipantStatusRequest { AccountStatus = "suspended", Reason = "Integrity review" }).IsValid);
+        Assert.True(new UpdateParticipantStatusRequestValidator().Validate(new UpdateParticipantStatusRequest { AccountStatus = "active" }).IsValid);
+        Assert.False(new UpdateParticipantStatusRequestValidator().Validate(new UpdateParticipantStatusRequest { AccountStatus = "banned" }).IsValid);
+
+        Assert.False(new NotifyParticipantRequestValidator().Validate(new NotifyParticipantRequest { Title = "", Body = "Hi" }).IsValid);
+        Assert.True(new NotifyParticipantRequestValidator().Validate(new NotifyParticipantRequest { Title = "Update", Body = "Welcome" }).IsValid);
+
+        Assert.False(new UpdateSeasonStageRequestValidator().Validate(new UpdateSeasonStageRequest { ExtendDays = 999 }).IsValid);
+        Assert.True(new UpdateSeasonStageRequestValidator().Validate(new UpdateSeasonStageRequest { IsLocked = true, ExtendDays = 7 }).IsValid);
+
+        Assert.False(new UpdateParticipantCredentialsRequestValidator().Validate(new UpdateParticipantCredentialsRequest { Email = "not-email" }).IsValid);
+        Assert.True(new UpdateParticipantCredentialsRequestValidator().Validate(new UpdateParticipantCredentialsRequest { FullName = "Ahmed", Email = "ahmed@example.com" }).IsValid);
+    }
 }

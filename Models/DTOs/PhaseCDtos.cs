@@ -52,9 +52,65 @@ public class RegisterCompetitionRequest
 
 public class AddPortfolioItemRequest
 {
+    public long? SeasonId { get; set; }
+    public long? PortfolioId { get; set; }
     public long BookId { get; set; }
     public long? BookSubmissionId { get; set; }
     public string SummaryText { get; set; } = string.Empty;
+}
+
+public class UpdatePortfolioItemRequest
+{
+    public string SummaryText { get; set; } = string.Empty;
+}
+
+public class BulkAddPortfolioItemsRequest
+{
+    public long? SeasonId { get; set; }
+    public long? PortfolioId { get; set; }
+    public bool AllOrNothing { get; set; }
+    public List<AddPortfolioItemRequest> Items { get; set; } = [];
+}
+
+public class PortfolioSummaryResponse
+{
+    public long PortfolioId { get; set; }
+    public long SeasonId { get; set; }
+    public long CategoryId { get; set; }
+    public string CategoryCode { get; set; } = string.Empty;
+    public string CategoryNameAr { get; set; } = string.Empty;
+    public string CategoryNameEn { get; set; } = string.Empty;
+    public string DossierStatus { get; set; } = "draft";
+    public int BooksSubmittedCount { get; set; }
+    public int PagesSubmittedCount { get; set; }
+    public int RequiredBooksCount { get; set; }
+    public int? MaxBooksCount { get; set; }
+    public int? RequiredPagesCount { get; set; }
+    public int MinSummaryWordCount { get; set; }
+    public double CompletionPercent { get; set; }
+    public bool IsQuotaMet { get; set; }
+    public DateTime LoggingDeadlineAt { get; set; }
+    public bool IsLoggingOpen { get; set; }
+}
+
+public class PortfolioItemDetailResponse
+{
+    public long Id { get; set; }
+    public long PortfolioId { get; set; }
+    public long BookId { get; set; }
+    public long? BookSubmissionId { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string Author { get; set; } = string.Empty;
+    public string? Publisher { get; set; }
+    public int? PageCount { get; set; }
+    public string? CoverImageUrl { get; set; }
+    public long? CategoryId { get; set; }
+    public string? CategoryName { get; set; }
+    public string? CategoryNameAr { get; set; }
+    public string SummaryText { get; set; } = string.Empty;
+    public int WordCount { get; set; }
+    public string VerificationStatus { get; set; } = "pending";
+    public DateTime AddedAt { get; set; }
 }
 
 // ── Engagement & Gamification ──

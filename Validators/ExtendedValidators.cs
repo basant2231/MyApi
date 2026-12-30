@@ -382,3 +382,55 @@ public class UpdateGovernorateLegacyStatsRequestValidator : AbstractValidator<Up
         RuleFor(x => x.RankPosition).GreaterThanOrEqualTo(0);
     }
 }
+
+public class UpsertSeasonQuotaRequestValidator : AbstractValidator<UpsertSeasonQuotaRequest>
+{
+    public UpsertSeasonQuotaRequestValidator()
+    {
+        RuleFor(x => x.CategoryId).GreaterThan(0);
+        RuleFor(x => x.RequiredBooksCount).GreaterThan(0);
+        RuleFor(x => x.MaxBooksCount)
+            .GreaterThanOrEqualTo(x => x.RequiredBooksCount)
+            .WithMessage("MaxBooksCount must be greater than or equal to RequiredBooksCount.")
+            .When(x => x.MaxBooksCount.HasValue);
+        RuleFor(x => x.RequiredPagesCount).GreaterThan(0).When(x => x.RequiredPagesCount.HasValue);
+        RuleFor(x => x.MinSummaryWordCount).GreaterThanOrEqualTo(0);
+        RuleFor(x => x.PrizeDiamondEgp).GreaterThanOrEqualTo(0);
+        RuleFor(x => x.PrizeGoldEgp).GreaterThanOrEqualTo(0);
+        RuleFor(x => x.PrizeSilverEgp).GreaterThanOrEqualTo(0);
+    }
+}
+
+public class AddPortfolioItemRequestValidator : AbstractValidator<AddPortfolioItemRequest>
+{
+    public AddPortfolioItemRequestValidator()
+    {
+        RuleFor(x => x.BookId).GreaterThan(0);
+        RuleFor(x => x.SeasonId).GreaterThan(0).When(x => x.SeasonId.HasValue);
+        RuleFor(x => x.PortfolioId).GreaterThan(0).When(x => x.PortfolioId.HasValue);
+        RuleFor(x => x.BookSubmissionId).GreaterThan(0).When(x => x.BookSubmissionId.HasValue);
+        RuleFor(x => x.SummaryText).NotEmpty().MaximumLength(10000);
+    }
+}
+
+public class UpdatePortfolioItemRequestValidator : AbstractValidator<UpdatePortfolioItemRequest>
+{
+    public UpdatePortfolioItemRequestValidator()
+    {
+        RuleFor(x => x.SummaryText).NotEmpty().MaximumLength(10000);
+    }
+}
+
+public class BulkAddPortfolioItemsRequestValidator : AbstractValidator<BulkAddPortfolioItemsRequest>
+{
+    public BulkAddPortfolioItemsRequestValidator()
+    {
+        RuleFor(x => x.SeasonId).GreaterThan(0).When(x => x.SeasonId.HasValue);
+        RuleFor(x => x.PortfolioId).GreaterThan(0).When(x => x.PortfolioId.HasValue);
+        RuleFor(x => x.Items)
+            .NotNull()
+            .Must(items => items.Count is >= 1 and <= 100)
+            .WithMessage("Bulk portfolio add accepts between 1 and 100 books per request.");
+        RuleForEach(x => x.Items).SetValidator(new AddPortfolioItemRequestValidator());
+    }
+}

@@ -43,6 +43,7 @@ public class BookService : IBookService
         {
             Title = request.Title.Trim(),
             Author = author,
+            Publisher = string.IsNullOrWhiteSpace(request.Publisher) ? null : request.Publisher.Trim(),
             Description = request.Description?.Trim(),
             Isbn = string.IsNullOrWhiteSpace(request.Isbn) ? null : request.Isbn.Trim(),
             CoverAsset = coverAsset,
@@ -155,6 +156,7 @@ public class BookService : IBookService
 
         if (request.Title is not null) book.Title = request.Title.Trim();
         if (request.Author is not null) book.Author = await GetOrCreateAuthorAsync(request.Author.Trim());
+        if (request.Publisher is not null) book.Publisher = string.IsNullOrWhiteSpace(request.Publisher) ? null : request.Publisher.Trim();
         if (request.Description is not null) book.Description = request.Description.Trim();
         if (request.CoverImageUrl is not null)
         {
@@ -470,6 +472,7 @@ public class BookService : IBookService
             Id = book.Id,
             Title = book.Title,
             Author = book.Author?.Name ?? string.Empty,
+            Publisher = book.Publisher,
             Description = book.Description,
             Isbn = book.Isbn,
             CoverImageUrl = book.CoverAsset?.Url,
@@ -562,7 +565,7 @@ public class BookService : IBookService
         IQueryable<Book> query, int page, int pageSize, long? userId)
     {
         page = Math.Max(1, page);
-        pageSize = Math.Clamp(pageSize, 1, 50);
+        pageSize = Math.Clamp(pageSize, 1, 100);
 
         var totalCount = await query.CountAsync();
         var totalPages = (int)Math.Ceiling(totalCount / (double)pageSize);

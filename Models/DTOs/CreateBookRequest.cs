@@ -12,6 +12,9 @@ public class CreateBookRequest
     [MaxLength(100, ErrorMessage = "Author must not exceed 100 characters.")]
     public string Author { get; set; } = string.Empty;
 
+    [MaxLength(150, ErrorMessage = "Publisher must not exceed 150 characters.")]
+    public string? Publisher { get; set; }
+
     [MaxLength(2000, ErrorMessage = "Description must not exceed 2000 characters.")]
     public string? Description { get; set; }
 

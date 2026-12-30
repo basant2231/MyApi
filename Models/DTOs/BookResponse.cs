@@ -8,6 +8,7 @@ public class BookResponse
     public long Id { get; set; }
     public string Title { get; set; } = string.Empty;
     public string Author { get; set; } = string.Empty;
+    public string? Publisher { get; set; }
     public string? Description { get; set; }
     public string? Isbn { get; set; }
     public string? CoverImageUrl { get; set; }

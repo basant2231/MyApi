@@ -125,7 +125,7 @@ public class FilesController : ControllerBase
             return NotFound(ApiResponse.Fail("File content not found.", 404));
 
         Response.Headers.XContentTypeOptions = "nosniff";
-        return File(stream, asset.MimeType ?? "application/octet-stream");
+        return File(stream, asset.MimeType ?? "application/octet-stream", enableRangeProcessing: true);
     }
 
     private long? GetUserId()

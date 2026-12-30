@@ -136,6 +136,7 @@ public class UpsertSeasonQuotaRequest
 {
     public long CategoryId { get; set; }
     public int RequiredBooksCount { get; set; }
+    public int? MaxBooksCount { get; set; }
     public int? RequiredPagesCount { get; set; }
     public int MinSummaryWordCount { get; set; }
     public int PrizeDiamondEgp { get; set; }

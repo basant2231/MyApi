@@ -59,12 +59,51 @@ public class CreateBookSubmissionRequestValidator : AbstractValidator<CreateBook
         RuleFor(x => x.Publisher).MaximumLength(150).When(x => x.Publisher is not null);
         RuleFor(x => x.PublishedYear).InclusiveBetween(1000, 2200).When(x => x.PublishedYear.HasValue);
         RuleFor(x => x.PageCount).InclusiveBetween(1, 50000);
-        RuleFor(x => x.Summary).NotEmpty().MaximumLength(10000);
-        RuleFor(x => x.KeyInsights).NotEmpty().MaximumLength(5000);
+        RuleFor(x => x.CategoryId).GreaterThan(0).When(x => x.CategoryId.HasValue);
+        RuleFor(x => x.SeasonId).GreaterThan(0).When(x => x.SeasonId.HasValue);
+        RuleFor(x => x.Summary).NotEmpty().When(x => !x.IsDraft);
+        RuleFor(x => x.Summary).MaximumLength(10000);
+        RuleFor(x => x.KeyInsights).NotEmpty().When(x => !x.IsDraft);
+        RuleFor(x => x.KeyInsights).MaximumLength(5000);
         RuleFor(x => x.FrontCoverUrl).Must(u => Uri.TryCreate(u, UriKind.Absolute, out _))
             .WithMessage("FrontCoverUrl must be a valid URL.").When(x => !string.IsNullOrEmpty(x.FrontCoverUrl));
         RuleFor(x => x.CopyrightPageUrl).Must(u => Uri.TryCreate(u, UriKind.Absolute, out _))
             .WithMessage("CopyrightPageUrl must be a valid URL.").When(x => !string.IsNullOrEmpty(x.CopyrightPageUrl));
+        RuleFor(x => x.FrontCoverAssetId).GreaterThan(0).When(x => x.FrontCoverAssetId.HasValue);
+        RuleFor(x => x.CopyrightPageAssetId).GreaterThan(0).When(x => x.CopyrightPageAssetId.HasValue);
+    }
+}
+
+public class UpdateBookSubmissionRequestValidator : AbstractValidator<UpdateBookSubmissionRequest>
+{
+    public UpdateBookSubmissionRequestValidator()
+    {
+        RuleFor(x => x.Title).NotEmpty().MaximumLength(200).When(x => x.Title is not null);
+        RuleFor(x => x.AuthorName).NotEmpty().MaximumLength(150).When(x => x.AuthorName is not null);
+        RuleFor(x => x.Publisher).MaximumLength(150).When(x => x.Publisher is not null);
+        RuleFor(x => x.PublishedYear).InclusiveBetween(1000, 2200).When(x => x.PublishedYear.HasValue);
+        RuleFor(x => x.PageCount).InclusiveBetween(1, 50000).When(x => x.PageCount.HasValue);
+        RuleFor(x => x.CategoryId).GreaterThan(0).When(x => x.CategoryId.HasValue);
+        RuleFor(x => x.Summary).MaximumLength(10000).When(x => x.Summary is not null);
+        RuleFor(x => x.KeyInsights).MaximumLength(5000).When(x => x.KeyInsights is not null);
+        RuleFor(x => x.FrontCoverUrl).Must(u => Uri.TryCreate(u, UriKind.Absolute, out _))
+            .WithMessage("FrontCoverUrl must be a valid URL.").When(x => !string.IsNullOrEmpty(x.FrontCoverUrl));
+        RuleFor(x => x.CopyrightPageUrl).Must(u => Uri.TryCreate(u, UriKind.Absolute, out _))
+            .WithMessage("CopyrightPageUrl must be a valid URL.").When(x => !string.IsNullOrEmpty(x.CopyrightPageUrl));
+        RuleFor(x => x.FrontCoverAssetId).GreaterThan(0).When(x => x.FrontCoverAssetId.HasValue);
+        RuleFor(x => x.CopyrightPageAssetId).GreaterThan(0).When(x => x.CopyrightPageAssetId.HasValue);
+    }
+}
+
+public class BulkCreateBookSubmissionsRequestValidator : AbstractValidator<BulkCreateBookSubmissionsRequest>
+{
+    public BulkCreateBookSubmissionsRequestValidator()
+    {
+        RuleFor(x => x.Items)
+            .NotNull()
+            .Must(items => items.Count is >= 1 and <= 100)
+            .WithMessage("Bulk submission accepts between 1 and 100 books per request.");
+        RuleForEach(x => x.Items).SetValidator(new CreateBookSubmissionRequestValidator());
     }
 }
 

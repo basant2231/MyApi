@@ -6,6 +6,8 @@ public class CategoryResponse
     public long Id { get; set; }
     public long? ParentCategoryId { get; set; }
     public string Name { get; set; } = string.Empty;
+    public string? NameAr { get; set; }
+    public string? NameEn { get; set; }
     public string? Description { get; set; }
     public bool IsVisible { get; set; }
     public int Priority { get; set; }
@@ -108,10 +110,56 @@ public class CreateBookSubmissionRequest
     public string? Publisher { get; set; }
     public int? PublishedYear { get; set; }
     public int PageCount { get; set; }
+    public long? CategoryId { get; set; }
+    public DateOnly? ReadingCompletedAt { get; set; }
+    public long? SeasonId { get; set; }
     public string Summary { get; set; } = string.Empty;
     public string KeyInsights { get; set; } = string.Empty;
     public string? FrontCoverUrl { get; set; }
     public string? CopyrightPageUrl { get; set; }
+    public long? FrontCoverAssetId { get; set; }
+    public long? CopyrightPageAssetId { get; set; }
+    public bool IsDraft { get; set; }
+}
+
+public class UpdateBookSubmissionRequest
+{
+    public string? Title { get; set; }
+    public string? AuthorName { get; set; }
+    public string? Publisher { get; set; }
+    public int? PublishedYear { get; set; }
+    public int? PageCount { get; set; }
+    public long? CategoryId { get; set; }
+    public DateOnly? ReadingCompletedAt { get; set; }
+    public string? Summary { get; set; }
+    public string? KeyInsights { get; set; }
+    public string? FrontCoverUrl { get; set; }
+    public string? CopyrightPageUrl { get; set; }
+    public long? FrontCoverAssetId { get; set; }
+    public long? CopyrightPageAssetId { get; set; }
+    public bool? IsDraft { get; set; }
+}
+
+public class BulkCreateBookSubmissionsRequest
+{
+    public bool AllOrNothing { get; set; }
+    public List<CreateBookSubmissionRequest> Items { get; set; } = [];
+}
+
+public class BulkItemError
+{
+    public int Index { get; set; }
+    public string Reference { get; set; } = string.Empty;
+    public string Error { get; set; } = string.Empty;
+}
+
+public class BulkOperationResultResponse<T>
+{
+    public int RequestedCount { get; set; }
+    public int CreatedCount { get; set; }
+    public int FailedCount { get; set; }
+    public List<T> Created { get; set; } = [];
+    public List<BulkItemError> Errors { get; set; } = [];
 }
 
 public class ReviewBookSubmissionRequest
@@ -125,11 +173,16 @@ public class BookSubmissionResponse
     public long Id { get; set; }
     public long UserId { get; set; }
     public long? BookId { get; set; }
+    public long? CategoryId { get; set; }
+    public string? CategoryName { get; set; }
+    public string? CategoryNameAr { get; set; }
+    public long? SeasonId { get; set; }
     public string Title { get; set; } = string.Empty;
     public string AuthorName { get; set; } = string.Empty;
     public string? Publisher { get; set; }
     public int? PublishedYear { get; set; }
     public int PageCount { get; set; }
+    public DateOnly? ReadingCompletedAt { get; set; }
     public string Summary { get; set; } = string.Empty;
     public string KeyInsights { get; set; } = string.Empty;
     public int SummaryWordCount { get; set; }
@@ -221,6 +274,7 @@ public class SeasonQuotaResponse
     public string NameAr { get; set; } = string.Empty;
     public string NameEn { get; set; } = string.Empty;
     public int RequiredBooksCount { get; set; }
+    public int? MaxBooksCount { get; set; }
     public int? RequiredPagesCount { get; set; }
     public int MinSummaryWordCount { get; set; }
     public int PrizeDiamondEgp { get; set; }
