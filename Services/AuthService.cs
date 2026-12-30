@@ -90,7 +90,7 @@ public class AuthService : IAuthService
 
         var accessToken = _tokenService.GenerateAccessToken(user);
         _logger.LogInformation("User {Username} ({UserType}) registered from IP {Ip}", user.Username, user.UserType, ipAddress);
-        return BuildAuthResponse(user, accessToken, refreshToken);
+        return BuildAuthResponse(user, accessToken, refreshToken, interestsCount: 0);
     }
 
     public async Task<AuthResponse> LoginAsync(LoginRequest request, string ipAddress, string? userAgent = null)
@@ -207,11 +207,12 @@ public class AuthService : IAuthService
         await _db.SaveChangesAsync();
         await _audit.LogAsync(user.Id, verifiedMfa is not null ? "LOGIN_SUCCESS_MFA" : "LOGIN_SUCCESS",
             "user", user.Id.ToString(), null, ipAddress, userAgent);
+        var interestsCount = await _db.UserInterests.AsNoTracking().CountAsync(ui => ui.UserId == user.Id);
         await tx.CommitAsync();
 
         var accessToken = _tokenService.GenerateAccessToken(user);
         _logger.LogInformation("User {Username} logged in from IP {Ip} (mfa={Mfa})", user.Username, ipAddress, verifiedMfa is not null);
-        return BuildAuthResponse(user, accessToken, refreshToken);
+        return BuildAuthResponse(user, accessToken, refreshToken, interestsCount);
     }
 
     public async Task<AuthResponse> VerifyMfaLoginAsync(MfaLoginVerifyRequest request, string ipAddress, string? userAgent = null)
@@ -266,10 +267,11 @@ public class AuthService : IAuthService
 
         await _db.SaveChangesAsync();
         await _audit.LogAsync(user.Id, "LOGIN_SUCCESS_MFA", "user", user.Id.ToString(), null, ipAddress, userAgent);
+        var interestsCount = await _db.UserInterests.AsNoTracking().CountAsync(ui => ui.UserId == user.Id);
         await tx.CommitAsync();
 
         var accessToken = _tokenService.GenerateAccessToken(user);
-        return BuildAuthResponse(user, accessToken, refreshToken);
+        return BuildAuthResponse(user, accessToken, refreshToken, interestsCount);
     }
 
     public async Task<AuthResponse> RefreshTokenAsync(string token, string ipAddress, string? userAgent = null)
@@ -309,10 +311,11 @@ public class AuthService : IAuthService
 
         await _db.SaveChangesAsync();
         await _audit.LogAsync(user.Id, "TOKEN_REFRESH", "refresh_token", newRefreshToken.Id.ToString(), null, ipAddress, userAgent);
+        var interestsCount = await _db.UserInterests.AsNoTracking().CountAsync(ui => ui.UserId == user.Id);
         await tx.CommitAsync();
 
         var accessToken = _tokenService.GenerateAccessToken(user);
-        return BuildAuthResponse(user, accessToken, newRefreshToken);
+        return BuildAuthResponse(user, accessToken, newRefreshToken, interestsCount);
     }
 
     public async Task RevokeTokenAsync(string token, long callerUserId, string ipAddress)
@@ -376,7 +379,8 @@ public class AuthService : IAuthService
                 .FirstOrDefaultAsync();
         }
 
-        var profile = MapUserProfile(user);
+        var interestsCount = await _db.UserInterests.AsNoTracking().CountAsync(ui => ui.UserId == user.Id);
+        var profile = MapUserProfile(user, interestsCount);
         profile.AvatarUrl = avatarUrl;
         return profile;
     }
@@ -394,7 +398,8 @@ public class AuthService : IAuthService
         user.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
         await _audit.LogAsync(userId, "TERMS_ACCEPTED", "user", userId.ToString(), new { user.TermsVersion }, ipAddress);
-        return MapUserProfile(user);
+        var interestsCount = await _db.UserInterests.AsNoTracking().CountAsync(ui => ui.UserId == user.Id);
+        return MapUserProfile(user, interestsCount);
     }
 
     public async Task ChangePasswordAsync(long userId, ChangePasswordRequest request, string ipAddress)
@@ -466,9 +471,10 @@ public class AuthService : IAuthService
     private Task EnableAuthFlowAsync()
         => _db.Database.ExecuteSqlRawAsync("SELECT set_config('app.auth_flow', 'true', true);");
 
-    private AuthResponse BuildAuthResponse(User user, string accessToken, RefreshToken refreshToken)
+    private AuthResponse BuildAuthResponse(User user, string accessToken, RefreshToken refreshToken, int interestsCount)
     {
         var expiresMinutes = int.Parse(_config["Jwt:AccessTokenExpirationMinutes"] ?? "15");
+        var nextStep = OnboardingHelper.ResolveNextStep(user.SelectedCategoryId, interestsCount, user.InterestsSkipped);
         return new AuthResponse
         {
             AccessToken = accessToken,
@@ -477,7 +483,11 @@ public class AuthService : IAuthService
             Email = user.Email,
             UserType = user.UserType,
             AccessTokenExpiresAt = DateTime.UtcNow.AddMinutes(expiresMinutes),
-            RefreshTokenExpiresAt = refreshToken.ExpiresAt
+            RefreshTokenExpiresAt = refreshToken.ExpiresAt,
+            SelectedCategoryId = user.SelectedCategoryId,
+            HasSelectedInterests = interestsCount >= OnboardingHelper.MinInterestsRequired,
+            OnboardingCompleted = nextStep == "complete",
+            NextStep = nextStep
         };
     }
 
@@ -532,27 +542,37 @@ public class AuthService : IAuthService
             Encoding.UTF8.GetBytes(expected),
             Encoding.UTF8.GetBytes(actual));
 
-    private static UserProfile MapUserProfile(User user) => new()
+    private static UserProfile MapUserProfile(User user, int interestsCount)
     {
-        Id = user.Id,
-        Username = user.Username,
-        Email = user.Email,
-        UserType = user.UserType,
-        FullName = user.FullName,
-        Bio = user.Bio,
-        ProfilePictureId = user.ProfilePictureId,
-        ActiveBadgeId = user.ActiveBadgeId,
-        FavoritesVersion = user.FavoritesVersion,
-        PrimaryGovernorateId = user.PrimaryGovernorateId,
-        PrimaryInstitutionId = user.PrimaryInstitutionId,
-        EducationalStage = user.EducationalStage,
-        AcademicGrade = user.AcademicGrade,
-        DateOfBirth = user.DateOfBirth,
-        TermsAcceptedAt = user.TermsAcceptedAt,
-        TermsVersion = user.TermsVersion,
-        Points = user.Points,
-        TierLevel = user.TierLevel,
-        LevelNumber = user.LevelNumber,
-        CreatedAt = user.CreatedAt
-    };
+        var nextStep = OnboardingHelper.ResolveNextStep(user.SelectedCategoryId, interestsCount, user.InterestsSkipped);
+        return new UserProfile
+        {
+            Id = user.Id,
+            Username = user.Username,
+            Email = user.Email,
+            UserType = user.UserType,
+            FullName = user.FullName,
+            Bio = user.Bio,
+            ProfilePictureId = user.ProfilePictureId,
+            ActiveBadgeId = user.ActiveBadgeId,
+            FavoritesVersion = user.FavoritesVersion,
+            PrimaryGovernorateId = user.PrimaryGovernorateId,
+            PrimaryInstitutionId = user.PrimaryInstitutionId,
+            EducationalStage = user.EducationalStage,
+            AcademicGrade = user.AcademicGrade,
+            DateOfBirth = user.DateOfBirth,
+            TermsAcceptedAt = user.TermsAcceptedAt,
+            TermsVersion = user.TermsVersion,
+            Points = user.Points,
+            TierLevel = user.TierLevel,
+            LevelNumber = user.LevelNumber,
+            SelectedCategoryId = user.SelectedCategoryId,
+            InterestsCount = interestsCount,
+            InterestsSkipped = user.InterestsSkipped,
+            OnboardingCompleted = nextStep == "complete",
+            OnboardingCompletedAt = user.OnboardingCompletedAt,
+            NextStep = nextStep,
+            CreatedAt = user.CreatedAt
+        };
+    }
 }

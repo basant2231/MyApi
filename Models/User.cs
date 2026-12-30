@@ -28,6 +28,9 @@ public class User
     public int LevelNumber { get; set; } = 1;
     public long? ActiveBadgeId { get; set; }
     public int FavoritesVersion { get; set; } = 1;
+    public long? SelectedCategoryId { get; set; }
+    public bool InterestsSkipped { get; set; }
+    public DateTime? OnboardingCompletedAt { get; set; }
     public string? NationalNrpCodeHash { get; set; }
     public byte[]? NationalNrpCodeEncrypted { get; set; }
     public string AccountStatus { get; set; } = "active";

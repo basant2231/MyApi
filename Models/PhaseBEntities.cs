@@ -191,6 +191,11 @@ public class CompetitionCategory
     public string Code { get; set; } = string.Empty;
     public string NameAr { get; set; } = string.Empty;
     public string NameEn { get; set; } = string.Empty;
+    public string? CardTitleAr { get; set; }
+    public string? CardSubtitleAr { get; set; }
+    public string AccentColor { get; set; } = "teal";
+    public string IconKey { get; set; } = "graduation_cap";
+    public short DisplayOrder { get; set; } = 1;
     public string? Description { get; set; }
     public string EligibilityRules { get; set; } = string.Empty;
     public int? MinAge { get; set; }

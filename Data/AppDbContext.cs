@@ -165,6 +165,9 @@ public class AppDbContext : DbContext
             e.Property(x => x.LevelNumber).HasColumnName("level_number");
             e.Property(x => x.ActiveBadgeId).HasColumnName("active_badge_id");
             e.Property(x => x.FavoritesVersion).HasColumnName("favorites_version");
+            e.Property(x => x.SelectedCategoryId).HasColumnName("selected_category_id");
+            e.Property(x => x.InterestsSkipped).HasColumnName("interests_skipped");
+            e.Property(x => x.OnboardingCompletedAt).HasColumnName("onboarding_completed_at");
             e.Property(x => x.NationalNrpCodeHash).HasColumnName("national_nrp_code_hash").HasMaxLength(64);
             e.Property(x => x.NationalNrpCodeEncrypted).HasColumnName("national_nrp_code_encrypted");
             e.Property(x => x.AccountStatus).HasColumnName("account_status").HasMaxLength(30).IsRequired();
@@ -282,6 +285,8 @@ public class AppDbContext : DbContext
             e.Property(x => x.IconAssetId).HasColumnName("icon_asset_id");
             e.Property(x => x.RouteTarget).HasColumnName("route_target").HasMaxLength(100);
             e.Property(x => x.IsVisible).HasColumnName("is_visible");
+            e.Property(x => x.IsOnboardingInterest).HasColumnName("is_onboarding_interest");
+            e.Property(x => x.OnboardingOrder).HasColumnName("onboarding_order");
             e.Property(x => x.Priority).HasColumnName("priority");
             e.Property(x => x.SortOrder).HasColumnName("sort_order");
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
@@ -693,6 +698,11 @@ public class AppDbContext : DbContext
             e.Property(x => x.Code).HasColumnName("code").HasMaxLength(40).IsRequired();
             e.Property(x => x.NameAr).HasColumnName("name_ar").HasMaxLength(100).IsRequired();
             e.Property(x => x.NameEn).HasColumnName("name_en").HasMaxLength(100).IsRequired();
+            e.Property(x => x.CardTitleAr).HasColumnName("card_title_ar").HasMaxLength(60);
+            e.Property(x => x.CardSubtitleAr).HasColumnName("card_subtitle_ar").HasMaxLength(100);
+            e.Property(x => x.AccentColor).HasColumnName("accent_color").HasMaxLength(20).IsRequired();
+            e.Property(x => x.IconKey).HasColumnName("icon_key").HasMaxLength(40).IsRequired();
+            e.Property(x => x.DisplayOrder).HasColumnName("display_order");
             e.Property(x => x.Description).HasColumnName("description");
             e.Property(x => x.EligibilityRules).HasColumnName("eligibility_rules").IsRequired();
             e.Property(x => x.MinAge).HasColumnName("min_age");

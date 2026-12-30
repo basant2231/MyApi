@@ -25,6 +25,12 @@ public class UserProfile
     public int Points { get; set; }
     public string TierLevel { get; set; } = "beginner";
     public int LevelNumber { get; set; } = 1;
+    public long? SelectedCategoryId { get; set; }
+    public int InterestsCount { get; set; }
+    public bool InterestsSkipped { get; set; }
+    public bool OnboardingCompleted { get; set; }
+    public DateTime? OnboardingCompletedAt { get; set; }
+    public string NextStep { get; set; } = "choose_category";
     public DateTime CreatedAt { get; set; }
 }
 

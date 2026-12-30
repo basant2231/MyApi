@@ -44,6 +44,8 @@ public class Category
     public Asset? IconAsset { get; set; }
     public string? RouteTarget { get; set; }
     public bool IsVisible { get; set; } = true;
+    public bool IsOnboardingInterest { get; set; }
+    public short? OnboardingOrder { get; set; }
     public int Priority { get; set; }
     public int SortOrder { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

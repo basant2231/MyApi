@@ -179,9 +179,11 @@ public class InstitutionsController : ControllerBase
                 Id = f.Category.Id,
                 ParentCategoryId = f.Category.ParentCategoryId,
                 Name = f.Category.Name,
+                Slug = f.Category.Slug,
                 NameAr = f.Category.NameAr,
                 NameEn = f.Category.NameEn,
                 Description = f.Category.Description,
+                RouteTarget = f.Category.RouteTarget,
                 IsVisible = f.Category.IsVisible,
                 Priority = f.Category.Priority,
                 SortOrder = f.Category.SortOrder,
@@ -219,6 +221,14 @@ public class InstitutionsController : ControllerBase
                 CreatedAt = DateTime.UtcNow
             });
         }
+        var user = await _db.Users.FindAsync(userId.Value);
+        if (user is not null)
+        {
+            user.InterestsSkipped = false;
+            if (user.SelectedCategoryId.HasValue)
+                user.OnboardingCompletedAt ??= DateTime.UtcNow;
+            user.UpdatedAt = DateTime.UtcNow;
+        }
         await _db.SaveChangesAsync();
         await tx.CommitAsync();
 
@@ -229,9 +239,11 @@ public class InstitutionsController : ControllerBase
                 Id = c.Id,
                 ParentCategoryId = c.ParentCategoryId,
                 Name = c.Name,
+                Slug = c.Slug,
                 NameAr = c.NameAr,
                 NameEn = c.NameEn,
                 Description = c.Description,
+                RouteTarget = c.RouteTarget,
                 IsVisible = c.IsVisible,
                 Priority = c.Priority,
                 SortOrder = c.SortOrder,

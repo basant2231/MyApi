@@ -488,4 +488,29 @@ public class ExtendedTests
         Assert.True(updateVal.Validate(new UpdateCommunityPostRequest { Visibility = "followers", MoodTag = "academic" }).IsValid);
         Assert.False(updateVal.Validate(new UpdateCommunityPostRequest { Visibility = "invalid" }).IsValid);
     }
+
+    [Fact]
+    public void OnboardingHelper_And_SelectCategoryValidator_WorkCorrectly()
+    {
+        Assert.Equal("choose_category", OnboardingHelper.ResolveNextStep(null, 0, false));
+        Assert.Equal("choose_category", OnboardingHelper.ResolveNextStep(null, 5, true));
+        Assert.Equal("choose_interests", OnboardingHelper.ResolveNextStep(1, 0, false));
+        Assert.Equal("choose_interests", OnboardingHelper.ResolveNextStep(1, 2, false));
+        Assert.Equal("complete", OnboardingHelper.ResolveNextStep(1, 3, false));
+        Assert.Equal("complete", OnboardingHelper.ResolveNextStep(1, 0, true));
+
+        Assert.False(OnboardingHelper.IsCompleted(1, 2, false));
+        Assert.True(OnboardingHelper.IsCompleted(1, 3, false));
+        Assert.True(OnboardingHelper.IsCompleted(1, 0, true));
+
+        Assert.Equal("قريباً", OnboardingHelper.FormatArabicBookCountLabel(0));
+        Assert.Equal("كتاب واحد", OnboardingHelper.FormatArabicBookCountLabel(1));
+        Assert.Equal("كتابان", OnboardingHelper.FormatArabicBookCountLabel(2));
+        Assert.Equal("5 كتب", OnboardingHelper.FormatArabicBookCountLabel(5));
+        Assert.Equal("25 كتاب", OnboardingHelper.FormatArabicBookCountLabel(25));
+
+        var catVal = new SelectCategoryRequestValidator();
+        Assert.False(catVal.Validate(new SelectCategoryRequest { CategoryId = 0 }).IsValid);
+        Assert.True(catVal.Validate(new SelectCategoryRequest { CategoryId = 2 }).IsValid);
+    }
 }

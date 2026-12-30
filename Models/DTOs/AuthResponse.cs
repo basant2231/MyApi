@@ -17,4 +17,8 @@ public class AuthResponse
     public long? MfaChallengeId { get; set; }
     public string? MfaChallengeToken { get; set; }
     public string? MfaMethodType { get; set; }
+    public bool OnboardingCompleted { get; set; }
+    public string NextStep { get; set; } = "choose_category"; // choose_category | choose_interests | complete
+    public long? SelectedCategoryId { get; set; }
+    public bool HasSelectedInterests { get; set; }
 }
