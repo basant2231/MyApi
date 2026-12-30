@@ -85,6 +85,7 @@ public class CompetitionRegistration
     public long CategoryId { get; set; }
     public long GovernorateId { get; set; }
     public long? InstitutionId { get; set; }
+    public string Division { get; set; } = "regular";
     public string EligibilityStatus { get; set; } = "pending";
     public long? EligibilityCheckedByUserId { get; set; }
     public DateTime? EligibilityCheckedAt { get; set; }

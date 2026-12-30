@@ -5,6 +5,9 @@ using Microsoft.EntityFrameworkCore;
 using MyApi.Data;
 using MyApi.Models;
 using MyApi.Models.DTOs;
+using MyApi.Services;
+using Npgsql;
+using NpgsqlTypes;
 
 namespace MyApi.Controllers;
 
@@ -33,6 +36,147 @@ public class CompetitionsController : ControllerBase
         if (categoryId.HasValue) q = q.Where(w => w.CategoryId == categoryId.Value);
         return Ok(ApiResponse<List<CompetitionWinner>>.Ok(
             await q.OrderBy(w => w.RankPosition).ThenByDescending(w => w.AwardedAt).ToListAsync()));
+    }
+
+    /// <summary>
+    /// Full Winners Hub payload (`الفائزين`): 3 dropdown filter options (`الموسم الرابع`, `طالب`, `عادي`),
+    /// caller's hero progress ring (`67/100`), next-tier message, and ranked zero-PII winner/standing cards
+    /// with `isCurrentUser` (`أنت`) highlight.
+    /// </summary>
+    [HttpGet("winners/hub")]
+    [ProducesResponseType(typeof(ApiResponse<WinnersHubResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> GetWinnersHub(
+        [FromQuery] long? seasonId = null,
+        [FromQuery] long? categoryId = null,
+        [FromQuery] string division = "regular",
+        [FromQuery] int limit = 50)
+    {
+        string normalizedDiv;
+        try
+        {
+            normalizedDiv = WinnersHelper.NormalizeDivisionQuery(division);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(ApiResponse.Fail(ex.Message));
+        }
+
+        var seasons = await _db.CompetitionSeasons.AsNoTracking()
+            .OrderByDescending(s => s.Status == "open").ThenByDescending(s => s.StartDate)
+            .ToListAsync();
+        if (seasons.Count == 0)
+            return NotFound(ApiResponse.Fail("No competition season found.", 404));
+
+        var resolvedSeasonId = seasonId ?? seasons[0].Id;
+        if (seasons.All(s => s.Id != resolvedSeasonId))
+            return NotFound(ApiResponse.Fail("Competition season not found.", 404));
+
+        var categories = await _db.CompetitionCategories.AsNoTracking()
+            .Where(c => c.IsActive)
+            .OrderBy(c => c.DisplayOrder).ThenBy(c => c.Id)
+            .ToListAsync();
+
+        var resolvedCategoryId = categoryId;
+        if (resolvedCategoryId.HasValue && categories.All(c => c.Id != resolvedCategoryId.Value))
+            return BadRequest(ApiResponse.Fail("Invalid competition category."));
+
+        var viewerId = GetUserId();
+        var entries = new List<WinnerEntryDto>();
+        var source = "live_standings";
+
+        await _db.Database.OpenConnectionAsync(HttpContext.RequestAborted);
+        try
+        {
+            var conn = _db.Database.GetDbConnection();
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                SELECT source, rank_position, user_id, username, full_name, avatar_url,
+                       governorate_name, division, rank_tier, books_count, prize_amount_egp, winning_book_ids
+                FROM nrp_get_winners_leaderboard(@sid, @cid, @div, @lim);
+                """;
+            cmd.Parameters.Add(new NpgsqlParameter("@sid", NpgsqlDbType.Bigint) { Value = resolvedSeasonId });
+            cmd.Parameters.Add(new NpgsqlParameter("@cid", NpgsqlDbType.Bigint) { Value = resolvedCategoryId.HasValue ? resolvedCategoryId.Value : DBNull.Value });
+            cmd.Parameters.Add(new NpgsqlParameter("@div", NpgsqlDbType.Varchar) { Value = normalizedDiv });
+            cmd.Parameters.Add(new NpgsqlParameter("@lim", NpgsqlDbType.Integer) { Value = Math.Clamp(limit, 1, 100) });
+
+            await using var r = await cmd.ExecuteReaderAsync(HttpContext.RequestAborted);
+            while (await r.ReadAsync(HttpContext.RequestAborted))
+            {
+                source = r.GetString(0);
+                var rank = r.GetInt32(1);
+                var uid = r.GetInt64(2);
+                var username = r.GetString(3);
+                var fullName = r.IsDBNull(4) ? null : r.GetString(4);
+                var booksCount = r.GetInt32(9);
+                var winningIds = r.IsDBNull(11) ? [] : r.GetFieldValue<long[]>(11).ToList();
+
+                entries.Add(new WinnerEntryDto
+                {
+                    RankPosition = rank,
+                    RankLabel = WinnersHelper.FormatRankLabel(rank),
+                    UserId = uid,
+                    Username = username,
+                    DisplayName = !string.IsNullOrWhiteSpace(fullName) ? fullName : username,
+                    AvatarUrl = r.IsDBNull(5) ? null : r.GetString(5),
+                    GovernorateName = r.IsDBNull(6) ? null : r.GetString(6),
+                    Division = r.GetString(7),
+                    RankTier = r.GetString(8),
+                    BooksCount = booksCount,
+                    BooksCountLabel = WinnersHelper.FormatBooksCountLabel(booksCount),
+                    PrizeAmountEgp = r.GetInt32(10),
+                    IsCurrentUser = viewerId.HasValue && uid == viewerId.Value,
+                    WinningBookIds = winningIds
+                });
+            }
+        }
+        finally
+        {
+            await _db.Database.CloseConnectionAsync();
+        }
+
+        WinnersMyProgressDto? myProgress = null;
+        if (viewerId.HasValue)
+        {
+            var mySubmitted = await _db.CompetitionSubmissions.AsNoTracking()
+                .Where(s => s.UserId == viewerId.Value && s.SeasonId == resolvedSeasonId)
+                .Select(s => (int?)s.BooksSubmittedCount)
+                .FirstOrDefaultAsync() ?? 0;
+
+            var myFinished = await _db.UserBooks.AsNoTracking()
+                .CountAsync(ub => ub.UserId == viewerId.Value && !ub.IsDeleted && ub.ReadStatus == "finished");
+
+            var myRank = entries.FirstOrDefault(e => e.IsCurrentUser)?.RankPosition;
+            myProgress = WinnersHelper.ComputeBookTierProgress(Math.Max(mySubmitted, myFinished), 100, myRank);
+        }
+
+        return Ok(ApiResponse<WinnersHubResponse>.Ok(new WinnersHubResponse
+        {
+            Source = source,
+            Filters = new WinnersFilterOptionsDto
+            {
+                Seasons = seasons.Select(s => new WinnersSeasonOptionDto
+                {
+                    Id = s.Id, Code = s.Code, Name = s.Name,
+                    NameAr = s.NameAr ?? s.Name, Status = s.Status
+                }).ToList(),
+                Categories = categories.Select(c => new WinnersCategoryOptionDto
+                {
+                    Id = c.Id, Code = c.Code,
+                    CardTitleAr = c.CardTitleAr ?? c.NameAr,
+                    NameAr = c.NameAr, NameEn = c.NameEn
+                }).ToList(),
+                Divisions = WinnersHelper.GetDivisionOptions().ToList()
+            },
+            AppliedFilters = new WinnersAppliedFiltersDto
+            {
+                SeasonId = resolvedSeasonId,
+                CategoryId = resolvedCategoryId,
+                Division = normalizedDiv
+            },
+            MyProgress = myProgress,
+            Entries = entries
+        }));
     }
 
     [Authorize]
@@ -74,6 +218,10 @@ public class CompetitionsController : ControllerBase
         if (!await _db.Governorates.AnyAsync(g => g.Id == request.GovernorateId))
             return BadRequest(ApiResponse.Fail("Invalid governorate."));
 
+        var division = (request.Division ?? "regular").Trim().ToLowerInvariant();
+        if (!WinnersHelper.ValidDivisions.Contains(division))
+            return BadRequest(ApiResponse.Fail("Division must be 'regular', 'azhar', or 'special_needs'."));
+
         var firstStage = await _db.CompetitionStages
             .Where(s => s.SeasonId == request.SeasonId)
             .OrderBy(s => s.StageOrder)
@@ -87,6 +235,7 @@ public class CompetitionsController : ControllerBase
             CategoryId = request.CategoryId,
             GovernorateId = request.GovernorateId,
             InstitutionId = request.InstitutionId,
+            Division = division,
             EligibilityStatus = "pending",
             CurrentStageId = firstStage.Id,
             Status = "active",

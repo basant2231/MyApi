@@ -682,6 +682,7 @@ public class AppDbContext : DbContext
             e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
             e.Property(x => x.Code).HasColumnName("code").HasMaxLength(40).IsRequired();
             e.Property(x => x.Name).HasColumnName("name").HasMaxLength(150).IsRequired();
+            e.Property(x => x.NameAr).HasColumnName("name_ar").HasMaxLength(150);
             e.Property(x => x.Description).HasColumnName("description");
             e.Property(x => x.StartDate).HasColumnName("start_date");
             e.Property(x => x.EndDate).HasColumnName("end_date");

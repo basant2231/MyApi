@@ -48,6 +48,7 @@ public class RegisterCompetitionRequest
     public long CategoryId { get; set; }
     public long GovernorateId { get; set; }
     public long? InstitutionId { get; set; }
+    public string Division { get; set; } = "regular"; // regular | azhar | special_needs
 }
 
 public class AddPortfolioItemRequest

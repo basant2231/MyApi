@@ -104,6 +104,7 @@ public static class PhaseCModelConfig
             e.Property(x => x.CategoryId).HasColumnName("category_id");
             e.Property(x => x.GovernorateId).HasColumnName("governorate_id");
             e.Property(x => x.InstitutionId).HasColumnName("institution_id");
+            e.Property(x => x.Division).HasColumnName("division");
             e.Property(x => x.EligibilityStatus).HasColumnName("eligibility_status");
             e.Property(x => x.EligibilityCheckedByUserId).HasColumnName("eligibility_checked_by_user_id");
             e.Property(x => x.EligibilityCheckedAt).HasColumnName("eligibility_checked_at");

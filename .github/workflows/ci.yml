@@ -34,12 +34,12 @@ jobs:
         with:
           dotnet-version: "11.0.x"
 
-      - name: Verify PostgreSQL migrations (001-015)
+      - name: Verify PostgreSQL migrations (001-016)
         env:
           PGPASSWORD: ci_password
         run: |
           psql -h localhost -U postgres -d nrp_ci -v ON_ERROR_STOP=1 -c "CREATE ROLE nrp_app LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD 'ci_app_pw'; CREATE ROLE nrp_readonly NOLOGIN NOSUPERUSER NOBYPASSRLS;"
-          for f in database/v5/001_schema.sql database/v5/002_indexes_rls_triggers_views.sql database/v5/003_seed_reference.sql database/v5/004_counters_and_policies.sql database/v5/005_seed_authentic_starter.sql database/v5/006_counter_reconciliation.sql database/v5/007_phase_c_rls.sql database/v5/008_matview_refresh_and_security.sql database/v5/009_qa_security_fixes.sql database/v5/010_competition_books_management.sql database/v5/011_account_and_favorites_hardening.sql database/v5/012_home_and_library_hub.sql database/v5/013_book_detail_and_posts_hub.sql database/v5/014_post_registration_onboarding.sql database/v5/015_sections_and_community_hub.sql; do
+          for f in database/v5/001_schema.sql database/v5/002_indexes_rls_triggers_views.sql database/v5/003_seed_reference.sql database/v5/004_counters_and_policies.sql database/v5/005_seed_authentic_starter.sql database/v5/006_counter_reconciliation.sql database/v5/007_phase_c_rls.sql database/v5/008_matview_refresh_and_security.sql database/v5/009_qa_security_fixes.sql database/v5/010_competition_books_management.sql database/v5/011_account_and_favorites_hardening.sql database/v5/012_home_and_library_hub.sql database/v5/013_book_detail_and_posts_hub.sql database/v5/014_post_registration_onboarding.sql database/v5/015_sections_and_community_hub.sql database/v5/016_winners_hub_and_divisions.sql; do
             echo "Applying $f"
             psql -h localhost -U postgres -d nrp_ci -v ON_ERROR_STOP=1 -f "$f"
           done

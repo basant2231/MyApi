@@ -532,4 +532,36 @@ public class ExtendedTests
         Assert.True(rxVal.Validate(new ReactCommunityMessageRequest { ReactionType = "love" }).IsValid);
         Assert.True(rxVal.Validate(new ReactCommunityMessageRequest { ReactionType = "sparkle" }).IsValid);
     }
+
+    [Fact]
+    public void WinnersHelper_ComputesProgressRingLabelsAndDivisions()
+    {
+        // Matches Figma hero card: 67/100 Gold -> 33 remaining to Diamond
+        var p67 = WinnersHelper.ComputeBookTierProgress(67, 100, myRank: 1);
+        Assert.Equal("gold", p67.CurrentTier);
+        Assert.Equal("المستوى الذهبي", p67.CurrentTierLabelAr);
+        Assert.Equal("diamond", p67.NextTier);
+        Assert.Equal(33, p67.BooksRemainingToNextTier);
+        Assert.Equal(67.0, p67.ProgressPercent);
+        Assert.Equal(1, p67.MyRankPosition);
+
+        var p100 = WinnersHelper.ComputeBookTierProgress(100, 100);
+        Assert.Equal("diamond", p100.CurrentTier);
+        Assert.Null(p100.NextTier);
+        Assert.Equal(0, p100.BooksRemainingToNextTier);
+
+        var p5 = WinnersHelper.ComputeBookTierProgress(5, 100);
+        Assert.Equal("beginner", p5.CurrentTier);
+        Assert.Equal(10, p5.TargetBooks);
+        Assert.Equal(5, p5.BooksRemainingToNextTier);
+
+        Assert.Equal("01", WinnersHelper.FormatRankLabel(1));
+        Assert.Equal("03", WinnersHelper.FormatRankLabel(3));
+        Assert.Equal("12", WinnersHelper.FormatRankLabel(12));
+        Assert.Equal("100 كتاب", WinnersHelper.FormatBooksCountLabel(100));
+
+        Assert.Equal("regular", WinnersHelper.NormalizeDivisionQuery(null));
+        Assert.Equal("azhar", WinnersHelper.NormalizeDivisionQuery("AZHAR"));
+        Assert.Throws<InvalidOperationException>(() => WinnersHelper.NormalizeDivisionQuery("vip"));
+    }
 }
