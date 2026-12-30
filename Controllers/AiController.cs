@@ -25,6 +25,31 @@ public class AiController : ControllerBase
         _ai = ai;
     }
 
+    [HttpGet("status")]
+    [ProducesResponseType(typeof(ApiResponse<AiStatusDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetStatus()
+    {
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized(ApiResponse.Fail("Invalid token.", 401));
+
+        const int maxDaily = 10;
+        var todayStartUtc = ReaderMetricsHelper.GetCairoToday().ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var usedToday = await _db.AiInterviewSessions.AsNoTracking()
+            .CountAsync(s => s.UserId == userId.Value && s.StartedAt >= todayStartUtc);
+
+        return Ok(ApiResponse<AiStatusDto>.Ok(new AiStatusDto
+        {
+            Available = true,
+            Provider = _ai.ProviderName,
+            ModelName = _ai.ModelName,
+            VoiceSttAvailable = _ai.ProviderName != "local_rubric",
+            MaxDailySessions = maxDaily,
+            SessionsUsedToday = usedToday,
+            RemainingSessionsToday = Math.Max(0, maxDaily - usedToday),
+            RouteTarget = "/ai-trainer"
+        }));
+    }
+
     [HttpPost("sessions")]
     [ProducesResponseType(typeof(ApiResponse<AiSessionStartDto>), StatusCodes.Status201Created)]
     public async Task<IActionResult> StartSession([FromBody] StartAiSessionRequest request)

@@ -135,6 +135,110 @@ public class SocialExtrasController : ControllerBase
         return Ok(ApiResponse<List<BookClub>>.Ok(await q.OrderByDescending(c => c.MemberCount).ThenBy(c => c.Name).ToListAsync()));
     }
 
+    /// <summary>
+    /// Featured reading club banner for the Digital Library hub (`متميز هذا الأسبوع`).
+    /// </summary>
+    [HttpGet("clubs/featured")]
+    [ProducesResponseType(typeof(ApiResponse<FeaturedBookClubDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetFeaturedClub()
+    {
+        var now = DateTime.UtcNow;
+        var club = await _db.BookClubs.AsNoTracking()
+            .Where(c => c.IsFeatured
+                && (c.FeaturedFrom == null || c.FeaturedFrom <= now)
+                && (c.FeaturedUntil == null || c.FeaturedUntil >= now))
+            .OrderByDescending(c => c.MemberCount)
+            .ThenByDescending(c => c.CreatedAt)
+            .FirstOrDefaultAsync();
+
+        club ??= await _db.BookClubs.AsNoTracking()
+            .OrderByDescending(c => c.IsFeatured)
+            .ThenByDescending(c => c.MemberCount)
+            .FirstOrDefaultAsync();
+
+        if (club is null)
+            return NotFound(ApiResponse.Fail("No book club available.", 404));
+
+        var coverUrl = club.CoverAssetId.HasValue
+            ? await _db.Assets.AsNoTracking().Where(a => a.Id == club.CoverAssetId.Value).Select(a => a.Url).FirstOrDefaultAsync()
+            : null;
+        var bookTitle = club.CurrentBookId.HasValue
+            ? await _db.Books.AsNoTracking().Where(b => b.Id == club.CurrentBookId.Value).Select(b => b.Title).FirstOrDefaultAsync()
+            : null;
+
+        var userId = GetUserId();
+        var isJoined = userId.HasValue && await _db.UserClubMemberships.AsNoTracking()
+            .AnyAsync(m => m.UserId == userId.Value && m.ClubId == club.Id && m.IsActive);
+        var isBookmarked = userId.HasValue && await _db.UserBookmarkedClubs.AsNoTracking()
+            .AnyAsync(b => b.UserId == userId.Value && b.ClubId == club.Id);
+
+        var avatars = await GetClubSampleAvatarsAsync(club.Id, 5);
+        return Ok(ApiResponse<FeaturedBookClubDto>.Ok(new FeaturedBookClubDto
+        {
+            Id = club.Id,
+            CommunityId = club.CommunityId,
+            Name = club.Name,
+            Description = club.Description,
+            CoverUrl = coverUrl,
+            MeetingFrequency = club.MeetingFrequency,
+            CurrentBookId = club.CurrentBookId,
+            CurrentBookTitle = bookTitle,
+            MemberCount = club.MemberCount,
+            SampleAvatarUrls = avatars,
+            OverflowCount = Math.Max(0, club.MemberCount - avatars.Count),
+            IsJoined = isJoined,
+            IsBookmarked = isBookmarked,
+            IsFeatured = club.IsFeatured,
+            FeaturedUntil = club.FeaturedUntil
+        }));
+    }
+
+    [Authorize]
+    [HttpPost("clubs/{id:long}/bookmark")]
+    [ProducesResponseType(typeof(ApiResponse<ClubBookmarkActionResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> BookmarkClub(long id)
+    {
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized(ApiResponse.Fail("Invalid token.", 401));
+        if (!await _db.BookClubs.AnyAsync(c => c.Id == id))
+            return NotFound(ApiResponse.Fail("Club not found.", 404));
+
+        if (!await _db.UserBookmarkedClubs.AnyAsync(b => b.UserId == userId.Value && b.ClubId == id))
+        {
+            _db.UserBookmarkedClubs.Add(new UserBookmarkedClub
+            {
+                UserId = userId.Value,
+                ClubId = id,
+                CreatedAt = DateTime.UtcNow
+            });
+            await _db.SaveChangesAsync();
+        }
+        return Ok(ApiResponse<ClubBookmarkActionResponse>.Ok(
+            new ClubBookmarkActionResponse { ClubId = id, IsBookmarked = true },
+            "Club bookmarked."));
+    }
+
+    [Authorize]
+    [HttpDelete("clubs/{id:long}/bookmark")]
+    [ProducesResponseType(typeof(ApiResponse<ClubBookmarkActionResponse>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> UnbookmarkClub(long id)
+    {
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized(ApiResponse.Fail("Invalid token.", 401));
+
+        var existing = await _db.UserBookmarkedClubs.FindAsync(userId.Value, id);
+        if (existing is not null)
+        {
+            _db.UserBookmarkedClubs.Remove(existing);
+            await _db.SaveChangesAsync();
+        }
+        return Ok(ApiResponse<ClubBookmarkActionResponse>.Ok(
+            new ClubBookmarkActionResponse { ClubId = id, IsBookmarked = false },
+            "Club bookmark removed."));
+    }
+
     [Authorize(Policy = "RequireCoordinatorOrAdmin")]
     [HttpPost("clubs")]
     [ProducesResponseType(typeof(ApiResponse<BookClub>), StatusCodes.Status201Created)]
@@ -163,7 +267,7 @@ public class SocialExtrasController : ControllerBase
 
     [Authorize]
     [HttpPost("clubs/{id:long}/join")]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<ClubMembershipActionResponse>), StatusCodes.Status200OK)]
     public async Task<IActionResult> JoinClub(long id)
     {
         var userId = GetUserId();
@@ -171,28 +275,76 @@ public class SocialExtrasController : ControllerBase
         if (!await _db.BookClubs.AnyAsync(c => c.Id == id)) return NotFound(ApiResponse.Fail("Club not found.", 404));
 
         var existing = await _db.UserClubMemberships.FindAsync(userId.Value, id);
+        var alreadyMember = existing is not null && existing.IsActive;
         if (existing is null)
             _db.UserClubMemberships.Add(new UserClubMembership { UserId = userId.Value, ClubId = id, IsActive = true, JoinedAt = DateTime.UtcNow });
-        else
+        else if (!existing.IsActive)
             existing.IsActive = true;
         await _db.SaveChangesAsync(); // trg_club_memberships_count updates member_count
-        return Ok(ApiResponse.Ok("Joined book club."));
+
+        var memberCount = await _db.BookClubs.AsNoTracking()
+            .Where(c => c.Id == id).Select(c => c.MemberCount).FirstAsync();
+        return Ok(ApiResponse<ClubMembershipActionResponse>.Ok(
+            new ClubMembershipActionResponse
+            {
+                ClubId = id,
+                IsJoined = true,
+                IsAlreadyMember = alreadyMember,
+                MemberCount = memberCount
+            },
+            alreadyMember ? "Already a member of this book club." : "Joined book club."));
     }
 
     [Authorize]
     [HttpDelete("clubs/{id:long}/leave")]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<ClubMembershipActionResponse>), StatusCodes.Status200OK)]
     public async Task<IActionResult> LeaveClub(long id)
     {
         var userId = GetUserId();
         if (userId is null) return Unauthorized(ApiResponse.Fail("Invalid token.", 401));
+        if (!await _db.BookClubs.AnyAsync(c => c.Id == id)) return NotFound(ApiResponse.Fail("Club not found.", 404));
+
         var existing = await _db.UserClubMemberships.FindAsync(userId.Value, id);
         if (existing is not null)
         {
             _db.UserClubMemberships.Remove(existing);
             await _db.SaveChangesAsync();
         }
-        return Ok(ApiResponse.Ok("Left book club."));
+        var memberCount = await _db.BookClubs.AsNoTracking()
+            .Where(c => c.Id == id).Select(c => c.MemberCount).FirstAsync();
+        return Ok(ApiResponse<ClubMembershipActionResponse>.Ok(
+            new ClubMembershipActionResponse
+            {
+                ClubId = id,
+                IsJoined = false,
+                IsAlreadyMember = false,
+                MemberCount = memberCount
+            },
+            "Left book club."));
+    }
+
+    private async Task<List<string>> GetClubSampleAvatarsAsync(long clubId, int limit)
+    {
+        var urls = new List<string>();
+        await _db.Database.OpenConnectionAsync(HttpContext.RequestAborted);
+        try
+        {
+            var conn = _db.Database.GetDbConnection();
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT avatar_url FROM nrp_get_club_sample_avatars(@cid, @lim);";
+            var p1 = cmd.CreateParameter(); p1.ParameterName = "@cid"; p1.Value = clubId; cmd.Parameters.Add(p1);
+            var p2 = cmd.CreateParameter(); p2.ParameterName = "@lim"; p2.Value = limit; cmd.Parameters.Add(p2);
+            await using var reader = await cmd.ExecuteReaderAsync(HttpContext.RequestAborted);
+            while (await reader.ReadAsync(HttpContext.RequestAborted))
+            {
+                if (!reader.IsDBNull(0)) urls.Add(reader.GetString(0));
+            }
+        }
+        finally
+        {
+            await _db.Database.CloseConnectionAsync();
+        }
+        return urls;
     }
 
     [HttpGet("clubs/{id:long}/sessions")]

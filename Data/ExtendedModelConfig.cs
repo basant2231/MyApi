@@ -161,6 +161,10 @@ public static class ExtendedModelConfig
             e.Property(x => x.EndDate).HasColumnName("end_date");
             e.Property(x => x.MeetingFrequency).HasColumnName("meeting_frequency");
             e.Property(x => x.CurrentBookId).HasColumnName("current_book_id");
+            e.Property(x => x.CoverAssetId).HasColumnName("cover_asset_id");
+            e.Property(x => x.IsFeatured).HasColumnName("is_featured");
+            e.Property(x => x.FeaturedFrom).HasColumnName("featured_from");
+            e.Property(x => x.FeaturedUntil).HasColumnName("featured_until");
             e.Property(x => x.MemberCount).HasColumnName("member_count");
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
@@ -520,6 +524,7 @@ public static class ExtendedModelConfig
             e.Property(x => x.Priority).HasColumnName("priority");
             e.Property(x => x.ReadCount).HasColumnName("read_count");
             e.Property(x => x.IsTrending).HasColumnName("is_trending");
+            e.Property(x => x.IsRising).HasColumnName("is_rising");
             e.Property(x => x.Categories).HasColumnName("categories");
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");

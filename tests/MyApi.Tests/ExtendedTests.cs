@@ -374,4 +374,57 @@ public class ExtendedTests
         Assert.False(new MoveFavoriteRequestValidator().Validate(new MoveFavoriteRequest { ExpectedVersion = 1, BookId = 5, ToRank = 0 }).IsValid);
         Assert.True(new MoveFavoriteRequestValidator().Validate(new MoveFavoriteRequest { ExpectedVersion = 1, BookId = 5, ToRank = 2 }).IsValid);
     }
+
+    [Fact]
+    public void HomeLibraryHelper_ComputesLabelsCountdownsFiltersAndRankings()
+    {
+        // Compact read count labels
+        Assert.Equal("0", HomeLibraryHelper.FormatCompactCount(-5));
+        Assert.Equal("999", HomeLibraryHelper.FormatCompactCount(999));
+        Assert.Equal("1K", HomeLibraryHelper.FormatCompactCount(1000));
+        Assert.Equal("8.5K", HomeLibraryHelper.FormatCompactCount(8500));
+        Assert.Equal("12K", HomeLibraryHelper.FormatCompactCount(12000));
+        Assert.Equal("1.5M", HomeLibraryHelper.FormatCompactCount(1_500_000));
+
+        // Server-clock countdown
+        var now = new DateTime(2026, 9, 2, 12, 0, 0, DateTimeKind.Utc);
+        Assert.Equal(43, HomeLibraryHelper.ComputeDaysRemaining(now.AddDays(42.5), now));
+        Assert.Equal(0, HomeLibraryHelper.ComputeDaysRemaining(now.AddHours(-1), now));
+
+        // Active filter badge count
+        Assert.Equal(0, HomeLibraryHelper.ComputeActiveFilterCount(null, null, null, null, null, null, null, null, null, null, null, null));
+        Assert.Equal(2, HomeLibraryHelper.ComputeActiveFilterCount("cairo", null, 3, null, null, null, null, null, null, null, null, null));
+        Assert.Equal(4, HomeLibraryHelper.ComputeActiveFilterCount(null, "history", null, 4.0, 100, 500, null, null, "ar", null, null, null));
+
+        // Governorate rankings, trend arrows, gap to next rank
+        var rows = new List<GovernorateStatsSummaryDto>
+        {
+            new() { GovernorateId = 1, Name = "Cairo", BooksSubmittedTotal = 100, RegisteredParticipants = 50 },
+            new() { GovernorateId = 2, Name = "Alex", BooksSubmittedTotal = 80, RegisteredParticipants = 40 },
+            new() { GovernorateId = 3, Name = "Giza", BooksSubmittedTotal = 40, RegisteredParticipants = 20 }
+        };
+        var prev = new Dictionary<long, int> { [1] = 2, [2] = 1, [3] = 3 };
+        HomeLibraryHelper.ApplyGovernorateRankings(rows, prev);
+
+        var cairo = rows.First(r => r.GovernorateId == 1);
+        Assert.Equal(1, cairo.RankPosition);
+        Assert.Equal("up", cairo.TrendDirection);
+        Assert.Equal(1, cairo.TrendDelta);
+        Assert.Equal(0, cairo.PointsToNextRank);
+        Assert.Equal(100.0, cairo.NextRankProgressPercent);
+
+        var alex = rows.First(r => r.GovernorateId == 2);
+        Assert.Equal(2, alex.RankPosition);
+        Assert.Equal("down", alex.TrendDirection);
+        Assert.Equal(-1, alex.TrendDelta);
+        Assert.Equal(20, alex.PointsToNextRank);
+        Assert.Equal(80.0, alex.NextRankProgressPercent);
+
+        var giza = rows.First(r => r.GovernorateId == 3);
+        Assert.Equal(3, giza.RankPosition);
+        Assert.Equal("flat", giza.TrendDirection);
+        Assert.Equal(0, giza.TrendDelta);
+        Assert.Equal(40, giza.PointsToNextRank);
+        Assert.Equal(50.0, giza.NextRankProgressPercent);
+    }
 }

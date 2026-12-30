@@ -140,6 +140,10 @@ public class BookClub
     public DateOnly? EndDate { get; set; }
     public string? MeetingFrequency { get; set; }
     public long? CurrentBookId { get; set; }
+    public long? CoverAssetId { get; set; }
+    public bool IsFeatured { get; set; }
+    public DateTime? FeaturedFrom { get; set; }
+    public DateTime? FeaturedUntil { get; set; }
     public int MemberCount { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
@@ -471,6 +475,7 @@ public class BookCatalogViewRow
     public int Priority { get; set; }
     public int ReadCount { get; set; }
     public bool IsTrending { get; set; }
+    public bool IsRising { get; set; }
     public string[] Categories { get; set; } = [];
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }

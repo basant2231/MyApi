@@ -96,46 +96,198 @@ public class BookService : IBookService
         return MapToResponse(book, userId);
     }
 
-    public async Task<PaginatedResponse<BookResponse>> GetBooksAsync(
-        int page, int pageSize, string? search, string? genre,
-        string? sortBy, bool descending, long? userId)
+    public async Task<BookLibraryPageResponse> QueryBooksAsync(BookQueryFilter filter, long? userId)
     {
         var query = BaseBookQuery()
             .Where(b => !b.IsDeleted && b.ApprovalStatus == "approved");
 
-        if (!string.IsNullOrWhiteSpace(search))
+        if (!string.IsNullOrWhiteSpace(filter.Search))
         {
-            var pattern = $"%{search.Trim()}%";
+            var term = filter.Search.Trim();
+            var pattern = $"%{term}%";
             query = query.Where(b =>
                 EF.Functions.ILike(b.Title, pattern) ||
-                (b.Author != null && EF.Functions.ILike(b.Author.Name, pattern)));
+                (b.Author != null && EF.Functions.ILike(b.Author.Name, pattern)) ||
+                (b.Isbn != null && EF.Functions.ILike(b.Isbn, pattern)) ||
+                b.BookCategories.Any(bc =>
+                    EF.Functions.ILike(bc.Category.Name, pattern) ||
+                    (bc.Category.NameAr != null && EF.Functions.ILike(bc.Category.NameAr, pattern)) ||
+                    (bc.Category.NameEn != null && EF.Functions.ILike(bc.Category.NameEn, pattern))));
         }
 
-        if (!string.IsNullOrWhiteSpace(genre))
+        if (!string.IsNullOrWhiteSpace(filter.Genre))
         {
-            var g = genre.Trim();
+            var g = filter.Genre.Trim();
             query = query.Where(b =>
-                b.BookCategories.Any(bc => EF.Functions.ILike(bc.Category.Name, g)));
+                b.BookCategories.Any(bc =>
+                    EF.Functions.ILike(bc.Category.Name, g) ||
+                    EF.Functions.ILike(bc.Category.Slug, g) ||
+                    (bc.Category.NameAr != null && EF.Functions.ILike(bc.Category.NameAr, g))));
         }
 
-        query = (sortBy?.ToLowerInvariant()) switch
+        if (filter.CategoryId.HasValue)
+            query = query.Where(b => b.BookCategories.Any(bc => bc.CategoryId == filter.CategoryId.Value));
+
+        if (filter.MinRating.HasValue)
+            query = query.Where(b => b.AverageRating >= filter.MinRating.Value);
+
+        if (filter.MinPages.HasValue)
+            query = query.Where(b => b.PageCount >= filter.MinPages.Value);
+
+        if (filter.MaxPages.HasValue)
+            query = query.Where(b => b.PageCount <= filter.MaxPages.Value);
+
+        if (filter.YearFrom.HasValue)
+            query = query.Where(b => b.PublishedYear >= filter.YearFrom.Value);
+
+        if (filter.YearTo.HasValue)
+            query = query.Where(b => b.PublishedYear <= filter.YearTo.Value);
+
+        if (!string.IsNullOrWhiteSpace(filter.Language))
         {
-            "title" => descending ? query.OrderByDescending(b => b.Title) : query.OrderBy(b => b.Title),
-            "author" => descending
+            var lang = filter.Language.Trim().ToLowerInvariant();
+            query = query.Where(b => b.Language.ToLower() == lang);
+        }
+
+        if (filter.FromDate.HasValue)
+        {
+            var fromUtc = filter.FromDate.Value.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+            query = query.Where(b => b.CreatedAt >= fromUtc);
+        }
+
+        if (filter.ToDate.HasValue)
+        {
+            var toUtc = filter.ToDate.Value.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc);
+            query = query.Where(b => b.CreatedAt <= toUtc);
+        }
+
+        BookReadStatusFacetsDto? facets = null;
+        if (userId.HasValue)
+        {
+            var facetRows = await _db.UserBooks.AsNoTracking()
+                .Where(ub => ub.UserId == userId.Value && !ub.IsDeleted && !ub.Book.IsDeleted && ub.Book.ApprovalStatus == "approved")
+                .GroupBy(ub => ub.ReadStatus)
+                .Select(g => new { Status = g.Key, Count = g.Count() })
+                .ToListAsync();
+
+            facets = new BookReadStatusFacetsDto
+            {
+                Finished = facetRows.Where(x => x.Status == "finished").Sum(x => x.Count),
+                Reading = facetRows.Where(x => x.Status == "reading").Sum(x => x.Count),
+                ToRead = facetRows.Where(x => x.Status is "to_read" or "wishlist").Sum(x => x.Count),
+                Dropped = facetRows.Where(x => x.Status == "dropped").Sum(x => x.Count)
+            };
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter.ReadStatus))
+        {
+            if (!userId.HasValue)
+                throw new UnauthorizedAccessException("Authentication is required to filter by readStatus.");
+
+            var rs = NormalizeReadStatusQuery(filter.ReadStatus);
+            query = query.Where(b => b.UserBooks.Any(ub =>
+                ub.UserId == userId.Value && !ub.IsDeleted && ub.ReadStatus == rs));
+        }
+
+        query = (filter.SortBy?.Trim().ToLowerInvariant()) switch
+        {
+            "title" => filter.Descending ? query.OrderByDescending(b => b.Title) : query.OrderBy(b => b.Title),
+            "author" => filter.Descending
                 ? query.OrderByDescending(b => b.Author != null ? b.Author.Name : string.Empty)
                 : query.OrderBy(b => b.Author != null ? b.Author.Name : string.Empty),
-            "rating" => descending ? query.OrderByDescending(b => b.AverageRating) : query.OrderBy(b => b.AverageRating),
-            "date" => descending ? query.OrderByDescending(b => b.PublishedYear) : query.OrderBy(b => b.PublishedYear),
-            "priority" => descending
+            "rating" => filter.Descending
+                ? query.OrderByDescending(b => b.AverageRating ?? -1).ThenByDescending(b => b.Priority)
+                : query.OrderBy(b => b.AverageRating ?? 99).ThenBy(b => b.Title),
+            "date" => filter.Descending
+                ? query.OrderByDescending(b => b.PublishedYear ?? 0)
+                : query.OrderBy(b => b.PublishedYear ?? 9999),
+            "newest" => query.OrderByDescending(b => b.CreatedAt).ThenByDescending(b => b.Id),
+            "oldest" => query.OrderBy(b => b.CreatedAt).ThenBy(b => b.Id),
+            "popularity" => filter.Descending
+                ? query.OrderByDescending(b => b.ReadCount).ThenByDescending(b => b.FavoritedBy.Count).ThenByDescending(b => b.Priority)
+                : query.OrderBy(b => b.ReadCount).ThenBy(b => b.FavoritedBy.Count),
+            "priority" => filter.Descending
                 ? query.OrderByDescending(b => b.Priority).ThenByDescending(b => b.ReadCount)
                 : query.OrderBy(b => b.Priority).ThenBy(b => b.ReadCount),
-            "favorites" => descending
+            "favorites" => filter.Descending
                 ? query.OrderByDescending(b => b.FavoritedBy.Count)
                 : query.OrderBy(b => b.FavoritedBy.Count),
             _ => query.OrderByDescending(b => b.Priority).ThenByDescending(b => b.CreatedAt)
         };
 
-        return await PaginateAsync(query, page, pageSize, userId);
+        var paged = await PaginateAsync(query, filter.Page, filter.PageSize, userId);
+        return new BookLibraryPageResponse
+        {
+            Items = paged.Items,
+            Page = paged.Page,
+            PageSize = paged.PageSize,
+            TotalCount = paged.TotalCount,
+            TotalPages = paged.TotalPages,
+            HasPreviousPage = paged.HasPreviousPage,
+            HasNextPage = paged.HasNextPage,
+            ActiveFilterCount = HomeLibraryHelper.ComputeActiveFilterCount(
+                filter.Search, filter.Genre, filter.CategoryId, filter.MinRating,
+                filter.MinPages, filter.MaxPages, filter.YearFrom, filter.YearTo,
+                filter.Language, filter.ReadStatus, filter.FromDate, filter.ToDate),
+            Facets = facets
+        };
+    }
+
+    public async Task<BookShelvesResponse> GetCuratedShelvesAsync(
+        int limitPerShelf, bool deduplicateAcrossShelves, long? userId)
+    {
+        var limit = Math.Clamp(limitPerShelf, 1, 20);
+        var categories = await _db.Categories.AsNoTracking()
+            .Where(c => c.IsVisible)
+            .OrderByDescending(c => c.Priority)
+            .ThenBy(c => c.SortOrder)
+            .ThenBy(c => c.Id)
+            .ToListAsync();
+
+        var books = await BaseBookQuery()
+            .Where(b => !b.IsDeleted && b.ApprovalStatus == "approved")
+            .OrderByDescending(b => b.IsTrending)
+            .ThenByDescending(b => b.IsRising)
+            .ThenByDescending(b => b.ReadCount)
+            .ThenByDescending(b => b.Priority)
+            .ThenByDescending(b => b.CreatedAt)
+            .ToListAsync();
+
+        var usedBookIds = new HashSet<long>();
+        var shelves = new List<CuratedBookShelfDto>();
+
+        foreach (var cat in categories)
+        {
+            var candidates = books
+                .Where(b => b.BookCategories.Any(bc => bc.CategoryId == cat.Id))
+                .Where(b => !deduplicateAcrossShelves || !usedBookIds.Contains(b.Id))
+                .Take(limit)
+                .ToList();
+
+            if (candidates.Count == 0) continue;
+
+            if (deduplicateAcrossShelves)
+            {
+                foreach (var b in candidates) usedBookIds.Add(b.Id);
+            }
+
+            shelves.Add(new CuratedBookShelfDto
+            {
+                CategoryId = cat.Id,
+                Slug = cat.Slug,
+                TitleEn = cat.NameEn ?? cat.Name,
+                TitleAr = cat.NameAr ?? cat.Name,
+                RouteTarget = cat.RouteTarget ?? "/sections/library",
+                ViewAllQuery = $"?categoryId={cat.Id}",
+                Books = candidates.Select(b => MapToResponse(b, userId)).ToList()
+            });
+        }
+
+        return new BookShelvesResponse
+        {
+            DeduplicatedAcrossShelves = deduplicateAcrossShelves,
+            Shelves = shelves
+        };
     }
 
     public async Task<BookResponse> UpdateBookAsync(long bookId, UpdateBookRequest request, long userId, string userType)
@@ -636,6 +788,10 @@ public class BookService : IBookService
             CreatedAt = book.CreatedAt,
             AddedByUsername = book.AddedByUser?.Username ?? "NRP Catalog",
             FavoriteCount = book.FavoritedBy.Count,
+            ReadCount = book.ReadCount,
+            ReadCountLabel = HomeLibraryHelper.FormatCompactCount(book.ReadCount),
+            IsTrending = book.IsTrending,
+            IsRising = book.IsRising,
             HasCover = !string.IsNullOrWhiteSpace(book.CoverAsset?.Url),
             CoverFallbackColorKey = ReaderMetricsHelper.PickCoverFallbackColorKey(book.Id)
         };
@@ -689,6 +845,19 @@ public class BookService : IBookService
         if (v is not ("beginner" or "intermediate" or "advanced"))
             throw new InvalidOperationException("DifficultyLevel must be 'beginner', 'intermediate', or 'advanced'.");
         return v;
+    }
+
+    private static string NormalizeReadStatusQuery(string raw)
+    {
+        var v = raw.Trim().ToLowerInvariant().Replace('-', '_');
+        return v switch
+        {
+            "finished" or "completed" or "2" => "finished",
+            "reading" or "in_progress" or "1" => "reading",
+            "to_read" or "want_to_read" or "wanttoread" or "0" => "to_read",
+            "dropped" or "3" => "dropped",
+            _ => throw new InvalidOperationException("readStatus must be 'finished', 'reading', 'to_read', or 'dropped'.")
+        };
     }
 
     private static string ToDbStatus(int status) => status switch

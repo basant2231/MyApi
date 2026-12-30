@@ -1,9 +1,11 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OutputCaching;
 using Microsoft.EntityFrameworkCore;
 using MyApi.Data;
 using MyApi.Models;
 using MyApi.Models.DTOs;
+using MyApi.Services;
 
 namespace MyApi.Controllers;
 
@@ -37,44 +39,7 @@ public class ReferenceController : ControllerBase
         [FromQuery] string? sortBy = null,
         [FromQuery] bool descending = true)
     {
-        var regions = await _db.Governorates.AsNoTracking().ToListAsync();
-        var perfs = await _db.GovernoratePerformances.AsNoTracking().ToDictionaryAsync(p => p.GovernorateId);
-
-        var rows = regions.Select(g =>
-        {
-            perfs.TryGetValue(g.Id, out var p);
-            var active = p?.ActiveParticipants ?? 0;
-            return new GovernorateStatsSummaryDto
-            {
-                GovernorateId = g.Id,
-                Code = g.Code,
-                SvgRegionId = g.SvgRegionId,
-                Name = g.Name,
-                EconomicZone = g.EconomicZone,
-                RegisteredParticipants = p?.RegisteredParticipants ?? 0,
-                ActiveParticipants = active,
-                BooksSubmittedTotal = p?.BooksSubmittedTotal ?? 0,
-                WinnersCount = p?.WinnersCount ?? 0,
-                TotalPrizesEgp = p?.TotalPrizesEgp ?? 0,
-                Tier = 6
-            };
-        }).ToList();
-
-        // Compute relative 6-tier chromatic heatmap classification (1=Very High .. 6=Very Low)
-        var maxParticipants = rows.Max(r => r.RegisteredParticipants);
-        if (maxParticipants > 0)
-        {
-            foreach (var r in rows)
-            {
-                var ratio = (double)r.RegisteredParticipants / maxParticipants;
-                r.Tier = ratio >= 0.80 ? 1
-                    : ratio >= 0.60 ? 2
-                    : ratio >= 0.40 ? 3
-                    : ratio >= 0.20 ? 4
-                    : ratio > 0.00 ? 5
-                    : 6;
-            }
-        }
+        var rows = await BuildRankedGovernorateStatsAsync();
 
         if (!string.IsNullOrWhiteSpace(economicZone))
             rows = rows.Where(r => string.Equals(r.EconomicZone, economicZone.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
@@ -85,11 +50,12 @@ public class ReferenceController : ControllerBase
         rows = (sortBy?.Trim().ToLowerInvariant()) switch
         {
             "name" => descending ? rows.OrderByDescending(r => r.Name).ToList() : rows.OrderBy(r => r.Name).ToList(),
-            "books" => descending ? rows.OrderByDescending(r => r.BooksSubmittedTotal).ToList() : rows.OrderBy(r => r.BooksSubmittedTotal).ToList(),
-            "winners" => descending ? rows.OrderByDescending(r => r.WinnersCount).ToList() : rows.OrderBy(r => r.WinnersCount).ToList(),
+            "rank" => descending ? rows.OrderByDescending(r => r.RankPosition).ToList() : rows.OrderBy(r => r.RankPosition).ToList(),
+            "books" => descending ? rows.OrderByDescending(r => r.BooksSubmittedTotal).ThenBy(r => r.RankPosition).ToList() : rows.OrderBy(r => r.BooksSubmittedTotal).ThenBy(r => r.RankPosition).ToList(),
+            "winners" => descending ? rows.OrderByDescending(r => r.WinnersCount).ThenBy(r => r.RankPosition).ToList() : rows.OrderBy(r => r.WinnersCount).ThenBy(r => r.RankPosition).ToList(),
             _ => descending
-                ? rows.OrderByDescending(r => r.RegisteredParticipants).ThenBy(r => r.Name).ToList()
-                : rows.OrderBy(r => r.RegisteredParticipants).ThenBy(r => r.Name).ToList()
+                ? rows.OrderByDescending(r => r.RegisteredParticipants).ThenBy(r => r.RankPosition).ToList()
+                : rows.OrderBy(r => r.RegisteredParticipants).ThenBy(r => r.RankPosition).ToList()
         };
 
         return Ok(ApiResponse<List<GovernorateStatsSummaryDto>>.Ok(rows));
@@ -97,14 +63,14 @@ public class ReferenceController : ControllerBase
 
     [HttpGet("governorates/{id:long}/stats")]
     [OutputCache(PolicyName = "PublicReference60s", VaryByRouteValueNames = ["id"])]
-    [ProducesResponseType(typeof(ApiResponse<GovernoratePerformance>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<GovernorateStatsSummaryDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetGovernorateStats(long id)
     {
-        var stats = await _db.GovernoratePerformances.AsNoTracking()
-            .FirstOrDefaultAsync(g => g.GovernorateId == id);
-        if (stats is null)
+        var rows = await BuildRankedGovernorateStatsAsync();
+        var item = rows.FirstOrDefault(r => r.GovernorateId == id);
+        if (item is null)
             return NotFound(ApiResponse.Fail("Governorate not found.", 404));
-        return Ok(ApiResponse<GovernoratePerformance>.Ok(stats));
+        return Ok(ApiResponse<GovernorateStatsSummaryDto>.Ok(item));
     }
 
     [HttpGet("faqs")]
@@ -122,9 +88,8 @@ public class ReferenceController : ControllerBase
 
     [HttpGet("competitions/seasons/current")]
     [Tags("Competitions")]
-    [OutputCache(PolicyName = "PublicReference60s")]
     [ProducesResponseType(typeof(ApiResponse<ActiveSeasonResponse>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> GetCurrentSeason()
+    public async Task<IActionResult> GetCurrentSeason([FromQuery] long? categoryId = null)
     {
         var season = await _db.CompetitionSeasons.AsNoTracking()
             .Include(s => s.Stages.OrderBy(st => st.StageOrder))
@@ -136,6 +101,31 @@ public class ReferenceController : ControllerBase
         if (season is null)
             return NotFound(ApiResponse.Fail("No competition season found.", 404));
 
+        var serverNow = DateTime.UtcNow;
+        var userId = GetUserId();
+        var isRegistered = userId.HasValue && await _db.CompetitionRegistrations.AsNoTracking()
+            .AnyAsync(r => r.SeasonId == season.Id && r.UserId == userId.Value);
+
+        var prizesQuery = _db.CompetitionPrizes.AsNoTracking().Where(p => p.SeasonId == season.Id);
+        if (categoryId.HasValue)
+            prizesQuery = prizesQuery.Where(p => p.CategoryId == categoryId.Value);
+
+        var catCodes = season.Quotas.ToDictionary(q => q.CategoryId, q => q.Category.Code);
+        var prizes = (await prizesQuery
+            .OrderBy(p => p.CategoryId)
+            .ThenBy(p => p.RankPosition)
+            .ToListAsync())
+            .Select(p => new SeasonPrizeDto
+            {
+                CategoryId = p.CategoryId,
+                CategoryCode = catCodes.GetValueOrDefault(p.CategoryId, string.Empty),
+                RankPosition = p.RankPosition,
+                TierLabel = p.TierLabel,
+                RequiredBooks = p.RequiredBooks,
+                PrizeEgp = p.PrizeEgp
+            }).ToList();
+
+        var countdownTarget = season.EndDate.ToDateTime(TimeOnly.MaxValue, DateTimeKind.Utc);
         var response = new ActiveSeasonResponse
         {
             Id = season.Id,
@@ -146,6 +136,9 @@ public class ReferenceController : ControllerBase
             EndDate = season.EndDate,
             RegistrationClosesAt = season.RegistrationClosesAt,
             LoggingDeadlineAt = season.LoggingDeadlineAt,
+            ServerTimeUtc = serverNow,
+            DaysRemaining = HomeLibraryHelper.ComputeDaysRemaining(countdownTarget, serverNow),
+            IsRegistered = isRegistered,
             Status = season.Status,
             Stages = season.Stages.OrderBy(s => s.StageOrder).ToList(),
             Quotas = season.Quotas.OrderBy(q => q.CategoryId).Select(q => new SeasonQuotaResponse
@@ -161,8 +154,79 @@ public class ReferenceController : ControllerBase
                 PrizeDiamondEgp = q.PrizeDiamondEgp,
                 PrizeGoldEgp = q.PrizeGoldEgp,
                 PrizeSilverEgp = q.PrizeSilverEgp
-            }).ToList()
+            }).ToList(),
+            Prizes = prizes
         };
         return Ok(ApiResponse<ActiveSeasonResponse>.Ok(response));
+    }
+
+    private async Task<List<GovernorateStatsSummaryDto>> BuildRankedGovernorateStatsAsync()
+    {
+        var regions = await _db.Governorates.AsNoTracking().ToListAsync();
+        var perfs = await _db.GovernoratePerformances.AsNoTracking().ToDictionaryAsync(p => p.GovernorateId);
+
+        var rows = regions.Select(g =>
+        {
+            perfs.TryGetValue(g.Id, out var p);
+            return new GovernorateStatsSummaryDto
+            {
+                GovernorateId = g.Id,
+                Code = g.Code,
+                SvgRegionId = g.SvgRegionId,
+                Name = g.Name,
+                EconomicZone = g.EconomicZone,
+                RegisteredParticipants = p?.RegisteredParticipants ?? 0,
+                ActiveParticipants = p?.ActiveParticipants ?? 0,
+                BooksSubmittedTotal = p?.BooksSubmittedTotal ?? 0,
+                WinnersCount = p?.WinnersCount ?? 0,
+                TotalPrizesEgp = p?.TotalPrizesEgp ?? 0,
+                Tier = 6
+            };
+        }).ToList();
+
+        var maxParticipants = rows.Count == 0 ? 0 : rows.Max(r => r.RegisteredParticipants);
+        if (maxParticipants > 0)
+        {
+            foreach (var r in rows)
+            {
+                var ratio = (double)r.RegisteredParticipants / maxParticipants;
+                r.Tier = ratio >= 0.80 ? 1
+                    : ratio >= 0.60 ? 2
+                    : ratio >= 0.40 ? 3
+                    : ratio >= 0.20 ? 4
+                    : ratio > 0.00 ? 5
+                    : 6;
+            }
+        }
+
+        var previousRanks = new Dictionary<long, int>();
+        var activeSeasonId = await _db.CompetitionSeasons.AsNoTracking()
+            .OrderByDescending(s => s.Status == "open").ThenByDescending(s => s.StartDate)
+            .Select(s => (long?)s.Id)
+            .FirstOrDefaultAsync();
+
+        if (activeSeasonId.HasValue)
+        {
+            var latestSnapDate = await _db.GovernorateRankSnapshots.AsNoTracking()
+                .Where(s => s.SeasonId == activeSeasonId.Value)
+                .Select(s => (DateOnly?)s.SnapshotDate)
+                .MaxAsync();
+
+            if (latestSnapDate.HasValue)
+            {
+                previousRanks = await _db.GovernorateRankSnapshots.AsNoTracking()
+                    .Where(s => s.SeasonId == activeSeasonId.Value && s.SnapshotDate == latestSnapDate.Value)
+                    .ToDictionaryAsync(s => s.GovernorateId, s => (int)s.RankPosition);
+            }
+        }
+
+        HomeLibraryHelper.ApplyGovernorateRankings(rows, previousRanks);
+        return rows;
+    }
+
+    private long? GetUserId()
+    {
+        var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        return claim is not null && long.TryParse(claim, out var id) ? id : null;
     }
 }

@@ -52,28 +52,71 @@ public class BooksController : ControllerBase
     // ────────────── PUBLIC ENDPOINTS ──────────────
 
     /// <summary>
-    /// Browse all books with search, filter by genre, pagination, and sorting.
-    /// 
-    /// Query params:
-    ///   ?search=harry        → Search by title or author
-    ///   &amp;genre=Fantasy        → Filter by genre
-    ///   &amp;sortBy=title        → Sort by: title, author, rating, date, favorites
-    ///   &amp;descending=true     → Sort direction
-    ///   &amp;page=1&amp;pageSize=20  → Pagination
+    /// Browse all books with search (title/author/ISBN/category), multi-filters, facets, pagination, and sorting.
     /// </summary>
     [HttpGet]
-    [ProducesResponseType(typeof(ApiResponse<PaginatedResponse<BookResponse>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<BookLibraryPageResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> GetBooks(
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
         [FromQuery] string? search = null,
         [FromQuery] string? genre = null,
+        [FromQuery] long? categoryId = null,
+        [FromQuery] double? minRating = null,
+        [FromQuery] int? minPages = null,
+        [FromQuery] int? maxPages = null,
+        [FromQuery] int? yearFrom = null,
+        [FromQuery] int? yearTo = null,
+        [FromQuery] string? language = null,
+        [FromQuery] string? readStatus = null,
+        [FromQuery] DateOnly? fromDate = null,
+        [FromQuery] DateOnly? toDate = null,
         [FromQuery] string? sortBy = null,
         [FromQuery] bool descending = true)
     {
-        var userId = GetUserId(); // null if not logged in
-        var result = await _bookService.GetBooksAsync(page, pageSize, search, genre, sortBy, descending, userId);
-        return Ok(ApiResponse<PaginatedResponse<BookResponse>>.Ok(result));
+        if (search is { Length: > 100 })
+            return BadRequest(ApiResponse.Fail("Search query cannot exceed 100 characters."));
+        if (minRating.HasValue && (minRating.Value < 0 || minRating.Value > 5))
+            return BadRequest(ApiResponse.Fail("minRating must be between 0 and 5."));
+        if (minPages.HasValue && maxPages.HasValue && minPages.Value > maxPages.Value)
+            return BadRequest(ApiResponse.Fail("minPages cannot exceed maxPages."));
+        if (yearFrom.HasValue && yearTo.HasValue && yearFrom.Value > yearTo.Value)
+            return BadRequest(ApiResponse.Fail("yearFrom cannot exceed yearTo."));
+        if (fromDate.HasValue && toDate.HasValue && fromDate.Value > toDate.Value)
+            return BadRequest(ApiResponse.Fail("fromDate cannot be after toDate."));
+
+        var userId = GetUserId();
+        if (!string.IsNullOrWhiteSpace(readStatus) && !userId.HasValue)
+            return Unauthorized(ApiResponse.Fail("Authentication is required to filter by readStatus.", 401));
+
+        try
+        {
+            var filter = new BookQueryFilter(
+                page, pageSize, search, genre, categoryId, minRating, minPages, maxPages,
+                yearFrom, yearTo, language, readStatus, fromDate, toDate, sortBy, descending);
+            var result = await _bookService.QueryBooksAsync(filter, userId);
+            return Ok(ApiResponse<BookLibraryPageResponse>.Ok(result));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(ApiResponse.Fail(ex.Message));
+        }
+    }
+
+    /// <summary>
+    /// Curated category book carousels for Home &amp; Library screens with optional cross-shelf deduplication.
+    /// </summary>
+    [HttpGet("shelves")]
+    [ProducesResponseType(typeof(ApiResponse<BookShelvesResponse>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetCuratedShelves(
+        [FromQuery] int limitPerShelf = 10,
+        [FromQuery] bool deduplicateAcrossShelves = true)
+    {
+        var userId = GetUserId();
+        var shelves = await _bookService.GetCuratedShelvesAsync(limitPerShelf, deduplicateAcrossShelves, userId);
+        return Ok(ApiResponse<BookShelvesResponse>.Ok(shelves));
     }
 
     /// <summary>

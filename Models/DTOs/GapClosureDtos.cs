@@ -41,6 +41,11 @@ public class GovernorateStatsSummaryDto
     public long WinnersCount { get; set; }
     public long TotalPrizesEgp { get; set; }
     public int Tier { get; set; } // 1 (Very High) .. 6 (Very Low)
+    public int RankPosition { get; set; }
+    public string TrendDirection { get; set; } = "flat"; // up | down | flat
+    public int TrendDelta { get; set; }
+    public long PointsToNextRank { get; set; }
+    public double NextRankProgressPercent { get; set; }
 }
 
 // ── Participants Directory & 360° Dossier + 5 Action Levers ──

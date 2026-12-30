@@ -119,6 +119,9 @@ public class AppDbContext : DbContext
     public DbSet<RecommendationLog> RecommendationLogs => Set<RecommendationLog>();
     public DbSet<UserInterest> UserInterests => Set<UserInterest>();
     public DbSet<TierThreshold> TierThresholds => Set<TierThreshold>();
+    public DbSet<UserBookmarkedClub> UserBookmarkedClubs => Set<UserBookmarkedClub>();
+    public DbSet<CompetitionPrize> CompetitionPrizes => Set<CompetitionPrize>();
+    public DbSet<GovernorateRankSnapshot> GovernorateRankSnapshots => Set<GovernorateRankSnapshot>();
     public DbSet<SyncConflict> SyncConflicts => Set<SyncConflict>();
 
     // Extended read-only views & materialized views (10 — bringing coverage to 11/11)
@@ -272,15 +275,24 @@ public class AppDbContext : DbContext
             e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
             e.Property(x => x.ParentCategoryId).HasColumnName("parent_category_id");
             e.Property(x => x.Name).HasColumnName("name").HasMaxLength(100).IsRequired();
+            e.Property(x => x.Slug).HasColumnName("slug").HasMaxLength(80).IsRequired();
             e.Property(x => x.NameAr).HasColumnName("name_ar").HasMaxLength(100);
             e.Property(x => x.NameEn).HasColumnName("name_en").HasMaxLength(100);
             e.Property(x => x.Description).HasColumnName("description");
+            e.Property(x => x.IconAssetId).HasColumnName("icon_asset_id");
+            e.Property(x => x.RouteTarget).HasColumnName("route_target").HasMaxLength(100);
             e.Property(x => x.IsVisible).HasColumnName("is_visible");
             e.Property(x => x.Priority).HasColumnName("priority");
             e.Property(x => x.SortOrder).HasColumnName("sort_order");
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
             e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
             e.HasIndex(x => x.Name).IsUnique();
+            e.HasIndex(x => x.Slug).IsUnique();
+
+            e.HasOne(x => x.IconAsset)
+                .WithMany()
+                .HasForeignKey(x => x.IconAssetId)
+                .OnDelete(DeleteBehavior.SetNull);
 
             e.HasOne(x => x.ParentCategory)
                 .WithMany()
@@ -313,6 +325,7 @@ public class AppDbContext : DbContext
             e.Property(x => x.ApprovedAt).HasColumnName("approved_at");
             e.Property(x => x.ReadCount).HasColumnName("read_count");
             e.Property(x => x.IsTrending).HasColumnName("is_trending");
+            e.Property(x => x.IsRising).HasColumnName("is_rising");
             e.Property(x => x.AddedByUserId).HasColumnName("added_by_user_id");
             e.Property(x => x.UpdatedByUserId).HasColumnName("updated_by_user_id");
             e.Property(x => x.IsDeleted).HasColumnName("is_deleted");
@@ -754,6 +767,41 @@ public class AppDbContext : DbContext
             e.Property(x => x.NameEn).HasColumnName("name_en").HasMaxLength(60).IsRequired();
             e.Property(x => x.MinPoints).HasColumnName("min_points");
             e.Property(x => x.SortOrder).HasColumnName("sort_order");
+        });
+
+        modelBuilder.Entity<UserBookmarkedClub>(e =>
+        {
+            e.ToTable("user_bookmarked_clubs");
+            e.HasKey(x => new { x.UserId, x.ClubId });
+            e.Property(x => x.UserId).HasColumnName("user_id");
+            e.Property(x => x.ClubId).HasColumnName("club_id");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+        });
+
+        modelBuilder.Entity<CompetitionPrize>(e =>
+        {
+            e.ToTable("competition_prizes");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.SeasonId).HasColumnName("season_id");
+            e.Property(x => x.CategoryId).HasColumnName("category_id");
+            e.Property(x => x.RankPosition).HasColumnName("rank_position");
+            e.Property(x => x.TierLabel).HasColumnName("tier_label").HasMaxLength(40).IsRequired();
+            e.Property(x => x.RequiredBooks).HasColumnName("required_books");
+            e.Property(x => x.PrizeEgp).HasColumnName("prize_egp");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+        });
+
+        modelBuilder.Entity<GovernorateRankSnapshot>(e =>
+        {
+            e.ToTable("governorate_rank_snapshots");
+            e.HasKey(x => new { x.SnapshotDate, x.SeasonId, x.GovernorateId });
+            e.Property(x => x.SnapshotDate).HasColumnName("snapshot_date");
+            e.Property(x => x.SeasonId).HasColumnName("season_id");
+            e.Property(x => x.GovernorateId).HasColumnName("governorate_id");
+            e.Property(x => x.RankPosition).HasColumnName("rank_position");
+            e.Property(x => x.TotalBooksSubmitted).HasColumnName("total_books_submitted");
+            e.Property(x => x.TotalParticipants).HasColumnName("total_participants");
         });
 
         modelBuilder.ApplyPhaseCConfiguration();

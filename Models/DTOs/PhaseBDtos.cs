@@ -6,9 +6,12 @@ public class CategoryResponse
     public long Id { get; set; }
     public long? ParentCategoryId { get; set; }
     public string Name { get; set; } = string.Empty;
+    public string Slug { get; set; } = string.Empty;
     public string? NameAr { get; set; }
     public string? NameEn { get; set; }
     public string? Description { get; set; }
+    public string? IconUrl { get; set; }
+    public string? RouteTarget { get; set; }
     public bool IsVisible { get; set; }
     public int Priority { get; set; }
     public int SortOrder { get; set; }
@@ -262,9 +265,13 @@ public class ActiveSeasonResponse
     public DateOnly EndDate { get; set; }
     public DateTime RegistrationClosesAt { get; set; }
     public DateTime LoggingDeadlineAt { get; set; }
+    public DateTime ServerTimeUtc { get; set; }
+    public int DaysRemaining { get; set; }
+    public bool IsRegistered { get; set; }
     public string Status { get; set; } = string.Empty;
     public List<CompetitionStage> Stages { get; set; } = [];
     public List<SeasonQuotaResponse> Quotas { get; set; } = [];
+    public List<SeasonPrizeDto> Prizes { get; set; } = [];
 }
 
 public class SeasonQuotaResponse

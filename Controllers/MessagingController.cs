@@ -33,6 +33,19 @@ public class MessagingController : ControllerBase
         return Ok(ApiResponse<List<Notification>>.Ok(items));
     }
 
+    [HttpGet("notifications/unread-count")]
+    [ProducesResponseType(typeof(ApiResponse<UnreadNotificationsCountDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetUnreadCount()
+    {
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized(ApiResponse.Fail("Invalid token.", 401));
+
+        var count = await _db.Notifications.AsNoTracking()
+            .CountAsync(n => n.UserId == userId.Value && !n.IsRead);
+        return Ok(ApiResponse<UnreadNotificationsCountDto>.Ok(
+            new UnreadNotificationsCountDto { UnreadCount = count, HasUnread = count > 0 }));
+    }
+
     [HttpPatch("notifications/{id:long}/read")]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> MarkRead(long id)

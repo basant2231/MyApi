@@ -46,9 +46,12 @@ public class CategoryService : ICategoryService
             Id = root.Id,
             ParentCategoryId = root.ParentCategoryId,
             Name = root.Name,
+            Slug = root.Slug,
             NameAr = root.NameAr,
             NameEn = root.NameEn,
             Description = root.Description,
+            IconUrl = root.IconUrl,
+            RouteTarget = root.RouteTarget,
             IsVisible = root.IsVisible,
             Priority = root.Priority,
             SortOrder = root.SortOrder,
@@ -68,10 +71,19 @@ public class CategoryService : ICategoryService
             !await _db.Categories.AnyAsync(c => c.Id == request.ParentCategoryId.Value))
             throw new KeyNotFoundException("Parent category not found.");
 
+        var baseSlug = string.Concat(name.ToLowerInvariant().Select(ch => char.IsLetterOrDigit(ch) ? ch : '-')).Trim('-');
+        if (string.IsNullOrWhiteSpace(baseSlug)) baseSlug = "category";
+        var slug = baseSlug;
+        var suffix = 2;
+        while (await _db.Categories.AnyAsync(c => c.Slug == slug))
+            slug = $"{baseSlug}-{suffix++}";
+
         var entity = new Category
         {
             ParentCategoryId = request.ParentCategoryId,
             Name = name,
+            Slug = slug,
+            RouteTarget = "/sections/library",
             Description = request.Description?.Trim(),
             IsVisible = request.IsVisible,
             Priority = request.Priority,
@@ -174,6 +186,7 @@ public class CategoryService : ICategoryService
         if (visibleOnly) query = query.Where(c => c.IsVisible);
 
         var categories = await query
+            .Include(c => c.IconAsset)
             .OrderByDescending(c => c.Priority)
             .ThenBy(c => c.SortOrder)
             .ThenBy(c => c.Name)
@@ -202,9 +215,12 @@ public class CategoryService : ICategoryService
                 Id = c.Id,
                 ParentCategoryId = c.ParentCategoryId,
                 Name = c.Name,
+                Slug = c.Slug,
                 NameAr = c.NameAr,
                 NameEn = c.NameEn,
                 Description = c.Description,
+                IconUrl = c.IconUrl,
+                RouteTarget = c.RouteTarget,
                 IsVisible = c.IsVisible,
                 Priority = c.Priority,
                 SortOrder = c.SortOrder,
@@ -218,9 +234,12 @@ public class CategoryService : ICategoryService
         Id = c.Id,
         ParentCategoryId = c.ParentCategoryId,
         Name = c.Name,
+        Slug = c.Slug,
         NameAr = c.NameAr,
         NameEn = c.NameEn,
         Description = c.Description,
+        IconUrl = c.IconAsset?.Url,
+        RouteTarget = c.RouteTarget,
         IsVisible = c.IsVisible,
         Priority = c.Priority,
         SortOrder = c.SortOrder,

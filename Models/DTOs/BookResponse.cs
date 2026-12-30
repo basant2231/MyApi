@@ -27,6 +27,10 @@ public class BookResponse
     public bool IsFavorited { get; set; }
     public int FavoriteCount { get; set; }
     public int? FavoriteRank { get; set; }
+    public int ReadCount { get; set; }
+    public string ReadCountLabel { get; set; } = "0";
+    public bool IsTrending { get; set; }
+    public bool IsRising { get; set; }
     public bool HasCover { get; set; }
     public string CoverFallbackColorKey { get; set; } = "teal";
     public ReadingProgressResponse? MyReadingProgress { get; set; }

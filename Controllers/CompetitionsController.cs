@@ -47,8 +47,14 @@ public class CompetitionsController : ControllerBase
         if (season is null) return NotFound(ApiResponse.Fail("Competition season not found.", 404));
         if (season.Status != "open") return BadRequest(ApiResponse.Fail("Registration is not open for this season."));
 
+        var nowUtc = DateTime.UtcNow;
+        if (nowUtc < season.RegistrationOpensAt)
+            return BadRequest(ApiResponse.Fail($"Registration has not opened yet (opens {season.RegistrationOpensAt:O})."));
+        if (nowUtc > season.RegistrationClosesAt)
+            return BadRequest(ApiResponse.Fail($"Registration closed on {season.RegistrationClosesAt:O}."));
+
         if (await _db.CompetitionRegistrations.AnyAsync(r => r.SeasonId == request.SeasonId && r.UserId == userId.Value))
-            return BadRequest(ApiResponse.Fail("You are already registered in this season."));
+            return Conflict(ApiResponse.Fail("You are already registered in this season.", 409));
 
         var category = await _db.CompetitionCategories.AsNoTracking().FirstOrDefaultAsync(c => c.Id == request.CategoryId && c.IsActive);
         if (category is null)

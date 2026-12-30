@@ -28,6 +28,7 @@ public class Book
     public DateTime? ApprovedAt { get; set; }
     public int ReadCount { get; set; }
     public bool IsTrending { get; set; }
+    public bool IsRising { get; set; }
     public long? AddedByUserId { get; set; }
     public User? AddedByUser { get; set; }
     public long? UpdatedByUserId { get; set; }
