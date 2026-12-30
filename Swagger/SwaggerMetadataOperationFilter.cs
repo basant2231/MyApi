@@ -184,3 +184,45 @@ public static class SwaggerDocSelector
         };
     }
 }
+
+/// <summary>
+/// Rebuilds the root OpenAPI `tags` list from the actual normalized operation tags in each
+/// document so renamed tags (`Book Submissions`, `API Keys`, `AI`, `Book Clubs`, `Polls`,
+/// `Tags`, `Follows &amp; Shares`) never leave orphaned empty sections (`BookSubmissions`, `Social`, etc.).
+/// </summary>
+public sealed class SwaggerTagsDocumentFilter : IDocumentFilter
+{
+    public void Apply(OpenApiDocument swaggerDoc, DocumentFilterContext context)
+    {
+        var descriptions = (swaggerDoc.Tags ?? new HashSet<OpenApiTag>())
+            .Where(t => !string.IsNullOrWhiteSpace(t.Name) && !string.IsNullOrWhiteSpace(t.Description))
+            .ToDictionary(t => t.Name!, t => t.Description!, StringComparer.OrdinalIgnoreCase);
+
+        var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (swaggerDoc.Paths is not null)
+        {
+            foreach (var path in swaggerDoc.Paths.Values)
+            {
+                if (path.Operations is null) continue;
+                foreach (var op in path.Operations.Values)
+                {
+                    if (op.Tags is null) continue;
+                    foreach (var tag in op.Tags)
+                    {
+                        if (!string.IsNullOrWhiteSpace(tag.Name))
+                            usedNames.Add(tag.Name);
+                    }
+                }
+            }
+        }
+
+        swaggerDoc.Tags = usedNames
+            .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+            .Select(n => new OpenApiTag
+            {
+                Name = n,
+                Description = descriptions.GetValueOrDefault(n)
+            })
+            .ToHashSet();
+    }
+}

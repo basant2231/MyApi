@@ -308,6 +308,7 @@ try
 
         options.DocInclusionPredicate(SwaggerDocSelector.Includes);
         options.OperationFilter<SwaggerMetadataOperationFilter>();
+        options.DocumentFilter<SwaggerTagsDocumentFilter>();
 
         var xmlFile = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";
         var xmlPath = Path.Combine(AppContext.BaseDirectory, xmlFile);
