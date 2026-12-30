@@ -419,6 +419,11 @@ public static class PhaseCModelConfig
             e.Property(x => x.BookId).HasColumnName("book_id");
             e.Property(x => x.Title).HasColumnName("title");
             e.Property(x => x.Content).HasColumnName("content");
+            e.Property(x => x.Visibility).HasColumnName("visibility");
+            e.Property(x => x.MoodTag).HasColumnName("mood_tag");
+            e.Property(x => x.AttachmentAssetId).HasColumnName("attachment_asset_id");
+            e.Property(x => x.LinkUrl).HasColumnName("link_url");
+            e.Property(x => x.IsTrending).HasColumnName("is_trending");
             e.Property(x => x.LikeCount).HasColumnName("like_count");
             e.Property(x => x.CommentCount).HasColumnName("comment_count");
             e.Property(x => x.ParentPostId).HasColumnName("parent_post_id");

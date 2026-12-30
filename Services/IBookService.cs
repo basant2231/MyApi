@@ -24,6 +24,7 @@ public interface IBookService
 {
     Task<BookResponse> CreateBookAsync(CreateBookRequest request, long userId, string userType);
     Task<BookResponse> GetBookByIdAsync(long bookId, long? userId, string? userType);
+    Task<List<BookResponse>> GetSimilarBooksAsync(long bookId, int limit, long? userId);
     Task<BookLibraryPageResponse> QueryBooksAsync(BookQueryFilter filter, long? userId);
     Task<BookShelvesResponse> GetCuratedShelvesAsync(int limitPerShelf, bool deduplicateAcrossShelves, long? userId);
     Task<BookResponse> UpdateBookAsync(long bookId, UpdateBookRequest request, long userId, string userType);

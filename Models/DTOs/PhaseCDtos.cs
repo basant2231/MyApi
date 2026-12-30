@@ -168,6 +168,12 @@ public class CreateCommunityPostRequest
     public string? Title { get; set; }
     public string Content { get; set; } = string.Empty;
     public long? ParentPostId { get; set; }
+    public string Visibility { get; set; } = "public";
+    public string? MoodTag { get; set; }
+    public long? AttachmentAssetId { get; set; }
+    public string? LinkUrl { get; set; }
+    public List<long>? TagIds { get; set; }
+    public List<string>? TagNames { get; set; }
 }
 
 public class ReactPostRequest

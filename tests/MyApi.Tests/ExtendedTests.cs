@@ -427,4 +427,65 @@ public class ExtendedTests
         Assert.Equal(40, giza.PointsToNextRank);
         Assert.Equal(50.0, giza.NextRankProgressPercent);
     }
+
+    [Fact]
+    public void SocialLookupHelper_And_PostValidators_WorkCorrectly()
+    {
+        // Arabic labels
+        Assert.Equal("متوسط", SocialLookupHelper.GetDifficultyLabelAr("intermediate"));
+        Assert.Equal("ملهم", SocialLookupHelper.GetMoodLabelAr("inspiring"));
+        Assert.Null(SocialLookupHelper.GetMoodLabelAr("unknown"));
+
+        // Trending threshold
+        Assert.False(SocialLookupHelper.ComputeIsPostTrending(false, 5, 10));
+        Assert.True(SocialLookupHelper.ComputeIsPostTrending(false, 12, 8));
+        Assert.True(SocialLookupHelper.ComputeIsPostTrending(true, 0, 0));
+
+        // Tag normalization (strips #, lowercases, deduplicates, caps at 10)
+        var tags = SocialLookupHelper.NormalizeTagNames(["#سياسة", " فكر ", "سياسة", "   ", "#Demo", "demo"]);
+        Assert.Equal(["سياسة", "فكر", "demo"], tags);
+
+        // Nested comment tree
+        var now = DateTime.UtcNow;
+        var flat = new List<DiscussionThread>
+        {
+            new() { Id = 1, PostId = 10, UserId = 100, Content = "Root", LikeCount = 3, CreatedAt = now },
+            new() { Id = 2, PostId = 10, UserId = 101, ParentThreadId = 1, Content = "Reply", LikeCount = 1, CreatedAt = now.AddMinutes(1) }
+        };
+        var authors = new Dictionary<long, PublicAuthorCardDto>
+        {
+            [100] = new() { UserId = 100, Username = "a", DisplayName = "Nora" },
+            [101] = new() { UserId = 101, Username = "b", DisplayName = "Tarek" }
+        };
+        var tree = SocialLookupHelper.BuildThreadTree(flat, authors, new Dictionary<long, short> { [1] = 1 }, viewerId: 101, isStaff: false);
+        Assert.Single(tree);
+        Assert.True(tree[0].IsLikedByMe);
+        Assert.False(tree[0].CanDelete);
+        Assert.Single(tree[0].Replies);
+        Assert.Equal("Tarek", tree[0].Replies[0].Author.DisplayName);
+        Assert.True(tree[0].Replies[0].CanDelete);
+
+        // Post validators
+        var createVal = new CreateCommunityPostRequestValidator();
+        Assert.True(createVal.Validate(new CreateCommunityPostRequest
+        {
+            Content = "Great book!",
+            Visibility = "public",
+            MoodTag = "inspiring",
+            LinkUrl = "https://example.com/article",
+            TagNames = ["#سياسة", "#فكر"]
+        }).IsValid);
+        Assert.False(createVal.Validate(new CreateCommunityPostRequest { Content = "Bad", Visibility = "secret" }).IsValid);
+        Assert.False(createVal.Validate(new CreateCommunityPostRequest { Content = "Bad", MoodTag = "angry" }).IsValid);
+        Assert.False(createVal.Validate(new CreateCommunityPostRequest { Content = "Bad", LinkUrl = "javascript:alert(1)" }).IsValid);
+        Assert.False(createVal.Validate(new CreateCommunityPostRequest
+        {
+            Content = "Too many tags",
+            TagNames = Enumerable.Range(1, 11).Select(i => $"tag{i}").ToList()
+        }).IsValid);
+
+        var updateVal = new UpdateCommunityPostRequestValidator();
+        Assert.True(updateVal.Validate(new UpdateCommunityPostRequest { Visibility = "followers", MoodTag = "academic" }).IsValid);
+        Assert.False(updateVal.Validate(new UpdateCommunityPostRequest { Visibility = "invalid" }).IsValid);
+    }
 }

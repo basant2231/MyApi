@@ -93,7 +93,44 @@ public class BookService : IBookService
         if (book.ApprovalStatus != "approved" && book.AddedByUserId != userId && !IsStaff(userType))
             throw new KeyNotFoundException("Book not found.");
 
-        return MapToResponse(book, userId);
+        var resp = MapToResponse(book, userId);
+        var shareCounts = await SocialLookupHelper.LoadShareCountsAsync(_db, "book", [book.Id]);
+        resp.ShareCount = shareCounts.GetValueOrDefault(book.Id);
+        return resp;
+    }
+
+    public async Task<List<BookResponse>> GetSimilarBooksAsync(long bookId, int limit, long? userId)
+    {
+        var source = await _db.Books.AsNoTracking()
+            .Include(b => b.BookCategories)
+            .FirstOrDefaultAsync(b => b.Id == bookId && !b.IsDeleted)
+            ?? throw new KeyNotFoundException("Book not found.");
+
+        limit = Math.Clamp(limit, 1, 20);
+        var catIds = source.BookCategories.Select(bc => bc.CategoryId).ToHashSet();
+
+        var candidates = await BaseBookQuery()
+            .Where(b => !b.IsDeleted && b.ApprovalStatus == "approved" && b.Id != bookId)
+            .ToListAsync();
+
+        var ranked = candidates
+            .Select(b => new
+            {
+                Book = b,
+                CatOverlap = b.BookCategories.Count(bc => catIds.Contains(bc.CategoryId)),
+                SameAuthor = source.AuthorId.HasValue && b.AuthorId == source.AuthorId ? 1 : 0
+            })
+            .OrderByDescending(x => x.CatOverlap > 0 || x.SameAuthor > 0 ? 1 : 0)
+            .ThenByDescending(x => x.SameAuthor)
+            .ThenByDescending(x => x.CatOverlap)
+            .ThenByDescending(x => x.Book.AverageRating ?? -1)
+            .ThenByDescending(x => x.Book.Priority)
+            .ThenByDescending(x => x.Book.ReadCount)
+            .Take(limit)
+            .Select(x => MapToResponse(x.Book, userId))
+            .ToList();
+
+        return ranked;
     }
 
     public async Task<BookLibraryPageResponse> QueryBooksAsync(BookQueryFilter filter, long? userId)
@@ -761,7 +798,7 @@ public class BookService : IBookService
     {
         var firstCategory = book.BookCategories
             .OrderBy(bc => bc.SortOrder)
-            .Select(bc => bc.Category.Name)
+            .Select(bc => bc.Category)
             .FirstOrDefault();
 
         var response = new BookResponse
@@ -771,18 +808,24 @@ public class BookService : IBookService
             Author = book.Author?.Name ?? string.Empty,
             Publisher = book.Publisher,
             Description = book.Description,
+            HistoricalContext = book.HistoricalContext,
             Isbn = book.Isbn,
             CoverImageUrl = book.CoverAsset?.Url,
             FullPdfAssetId = book.FullPdfAssetId,
             PageCount = book.PageCount,
             EstimatedHours = book.EstimatedHours,
             DifficultyLevel = book.DifficultyLevel,
-            Genre = firstCategory,
+            DifficultyLabelAr = SocialLookupHelper.GetDifficultyLabelAr(book.DifficultyLevel),
+            CategoryId = firstCategory?.Id,
+            Genre = firstCategory?.Name,
+            CategoryNameAr = firstCategory?.NameAr,
+            CategorySlug = firstCategory?.Slug,
             Language = book.Language,
             PublishedDate = book.PublishedYear.HasValue
                 ? new DateTime(book.PublishedYear.Value, 1, 1, 0, 0, 0, DateTimeKind.Utc)
                 : null,
             Rating = book.AverageRating,
+            ReviewCount = book.Reviews.Count(r => !r.IsDeleted),
             Priority = book.Priority,
             ApprovalStatus = book.ApprovalStatus,
             CreatedAt = book.CreatedAt,

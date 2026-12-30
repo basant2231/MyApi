@@ -319,6 +319,7 @@ public class AppDbContext : DbContext
             e.Property(x => x.EstimatedHours).HasColumnName("estimated_hours");
             e.Property(x => x.DifficultyLevel).HasColumnName("difficulty_level").HasMaxLength(40);
             e.Property(x => x.Description).HasColumnName("description").HasMaxLength(2000);
+            e.Property(x => x.HistoricalContext).HasColumnName("historical_context");
             e.Property(x => x.Priority).HasColumnName("priority");
             e.Property(x => x.ApprovalStatus).HasColumnName("approval_status").HasMaxLength(20).IsRequired();
             e.Property(x => x.ApprovedByUserId).HasColumnName("approved_by_user_id");

@@ -5,8 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using MyApi.Data;
 using MyApi.Models;
 using MyApi.Models.DTOs;
-using Npgsql;
-using NpgsqlTypes;
+using MyApi.Services;
 
 namespace MyApi.Controllers;
 
@@ -33,22 +32,9 @@ public class ReviewsController : ControllerBase
             .OrderByDescending(r => r.CreatedAt)
             .ToListAsync();
 
-        var usernameMap = await ResolvePublicUsernamesAsync(rawRows.Select(r => r.UserId).Distinct().ToArray());
-        var rows = rawRows.Select(r => new ReviewDto
-        {
-            Id = r.Id,
-            UserId = r.UserId,
-            Username = usernameMap.GetValueOrDefault(r.UserId, $"Reader #{r.UserId}"),
-            BookId = r.BookId,
-            Rating = r.Rating,
-            Content = r.Content,
-            WouldRecommend = r.WouldRecommend,
-            MoodTag = r.MoodTag,
-            DifficultyLevel = r.DifficultyLevel,
-            IsSpoiler = r.IsSpoiler,
-            CreatedAt = r.CreatedAt,
-            UpdatedAt = r.UpdatedAt
-        }).ToList();
+        var authors = await SocialLookupHelper.LoadAuthorCardsAsync(
+            _db, rawRows.Select(r => r.UserId).Distinct().ToArray(), HttpContext.RequestAborted);
+        var rows = rawRows.Select(r => MapReview(r, authors)).ToList();
 
         return Ok(ApiResponse<List<ReviewDto>>.Ok(rows));
     }
@@ -99,22 +85,8 @@ public class ReviewsController : ControllerBase
         }
 
         await _db.SaveChangesAsync(); // trg_reviews_recalc_book_rating updates books.average_rating
-        var username = User.FindFirst(ClaimTypes.Name)?.Value ?? string.Empty;
-        return StatusCode(201, ApiResponse<ReviewDto>.Created(new ReviewDto
-        {
-            Id = existing.Id,
-            UserId = existing.UserId,
-            Username = username,
-            BookId = existing.BookId,
-            Rating = existing.Rating,
-            Content = existing.Content,
-            WouldRecommend = existing.WouldRecommend,
-            MoodTag = existing.MoodTag,
-            DifficultyLevel = existing.DifficultyLevel,
-            IsSpoiler = existing.IsSpoiler,
-            CreatedAt = existing.CreatedAt,
-            UpdatedAt = existing.UpdatedAt
-        }, "Review saved."));
+        var authors = await SocialLookupHelper.LoadAuthorCardsAsync(_db, [existing.UserId], HttpContext.RequestAborted);
+        return StatusCode(201, ApiResponse<ReviewDto>.Created(MapReview(existing, authors), "Review saved."));
     }
 
     [Authorize]
@@ -145,22 +117,8 @@ public class ReviewsController : ControllerBase
         review.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
 
-        var usernameMap = await ResolvePublicUsernamesAsync([review.UserId]);
-        return Ok(ApiResponse<ReviewDto>.Ok(new ReviewDto
-        {
-            Id = review.Id,
-            UserId = review.UserId,
-            Username = usernameMap.GetValueOrDefault(review.UserId, User.FindFirst(ClaimTypes.Name)?.Value ?? $"Reader #{review.UserId}"),
-            BookId = review.BookId,
-            Rating = review.Rating,
-            Content = review.Content,
-            WouldRecommend = review.WouldRecommend,
-            MoodTag = review.MoodTag,
-            DifficultyLevel = review.DifficultyLevel,
-            IsSpoiler = review.IsSpoiler,
-            CreatedAt = review.CreatedAt,
-            UpdatedAt = review.UpdatedAt
-        }, "Review updated."));
+        var authors = await SocialLookupHelper.LoadAuthorCardsAsync(_db, [review.UserId], HttpContext.RequestAborted);
+        return Ok(ApiResponse<ReviewDto>.Ok(MapReview(review, authors), "Review updated."));
     }
 
     [Authorize]
@@ -184,6 +142,31 @@ public class ReviewsController : ControllerBase
         return Ok(ApiResponse.Ok("Review deleted."));
     }
 
+    private ReviewDto MapReview(BookReview r, IReadOnlyDictionary<long, PublicAuthorCardDto> authors)
+    {
+        authors.TryGetValue(r.UserId, out var card);
+        var fallbackUser = User.FindFirst(ClaimTypes.Name)?.Value ?? $"Reader #{r.UserId}";
+        return new ReviewDto
+        {
+            Id = r.Id,
+            UserId = r.UserId,
+            Username = card?.Username ?? fallbackUser,
+            FullName = card?.FullName,
+            DisplayName = card?.DisplayName ?? fallbackUser,
+            AvatarUrl = card?.AvatarUrl,
+            GovernorateName = card?.GovernorateName,
+            BookId = r.BookId,
+            Rating = r.Rating,
+            Content = r.Content,
+            WouldRecommend = r.WouldRecommend,
+            MoodTag = r.MoodTag,
+            DifficultyLevel = r.DifficultyLevel,
+            IsSpoiler = r.IsSpoiler,
+            CreatedAt = r.CreatedAt,
+            UpdatedAt = r.UpdatedAt
+        };
+    }
+
     private long? GetUserId()
     {
         var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
@@ -192,27 +175,4 @@ public class ReviewsController : ControllerBase
 
     private bool IsStaff()
         => User.FindFirst("user_type")?.Value is "admin" or "coordinator";
-
-    private async Task<Dictionary<long, string>> ResolvePublicUsernamesAsync(long[] userIds)
-    {
-        var map = new Dictionary<long, string>();
-        if (userIds.Length == 0) return map;
-
-        await _db.Database.OpenConnectionAsync(HttpContext.RequestAborted);
-        try
-        {
-            var conn = _db.Database.GetDbConnection();
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT user_id, username FROM nrp_get_public_usernames(@ids);";
-            cmd.Parameters.Add(new NpgsqlParameter("@ids", NpgsqlDbType.Array | NpgsqlDbType.Bigint) { Value = userIds });
-            await using var reader = await cmd.ExecuteReaderAsync(HttpContext.RequestAborted);
-            while (await reader.ReadAsync(HttpContext.RequestAborted))
-                map[reader.GetInt64(0)] = reader.GetString(1);
-        }
-        finally
-        {
-            await _db.Database.CloseConnectionAsync();
-        }
-        return map;
-    }
 }

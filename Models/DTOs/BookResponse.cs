@@ -10,16 +10,23 @@ public class BookResponse
     public string Author { get; set; } = string.Empty;
     public string? Publisher { get; set; }
     public string? Description { get; set; }
+    public string? HistoricalContext { get; set; }
     public string? Isbn { get; set; }
     public string? CoverImageUrl { get; set; }
     public long? FullPdfAssetId { get; set; }
     public int? PageCount { get; set; }
     public double? EstimatedHours { get; set; }
     public string? DifficultyLevel { get; set; }
+    public string? DifficultyLabelAr { get; set; }
+    public long? CategoryId { get; set; }
     public string? Genre { get; set; }
+    public string? CategoryNameAr { get; set; }
+    public string? CategorySlug { get; set; }
     public string? Language { get; set; }
     public DateTime? PublishedDate { get; set; }
     public double? Rating { get; set; }
+    public int ReviewCount { get; set; }
+    public long ShareCount { get; set; }
     public int Priority { get; set; }
     public string ApprovalStatus { get; set; } = "approved";
     public DateTime CreatedAt { get; set; }

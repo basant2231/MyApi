@@ -140,6 +140,25 @@ public class BooksController : ControllerBase
     }
 
     /// <summary>
+    /// Get similar books for the Book Detail `مشابه` tab (matched by author &amp; category overlap).
+    /// </summary>
+    [HttpGet("{id:long}/similar")]
+    [ProducesResponseType(typeof(ApiResponse<List<BookResponse>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetSimilarBooks(long id, [FromQuery] int limit = 10)
+    {
+        try
+        {
+            var items = await _bookService.GetSimilarBooksAsync(id, limit, GetUserId());
+            return Ok(ApiResponse<List<BookResponse>>.Ok(items));
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound(ApiResponse.Fail("Book not found.", 404));
+        }
+    }
+
+    /// <summary>
     /// Get all available genres.
     /// </summary>
     [HttpGet("genres")]

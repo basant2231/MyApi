@@ -360,6 +360,11 @@ public class CommunityPost
     public long? BookId { get; set; }
     public string? Title { get; set; }
     public string Content { get; set; } = string.Empty;
+    public string Visibility { get; set; } = "public";
+    public string? MoodTag { get; set; }
+    public long? AttachmentAssetId { get; set; }
+    public string? LinkUrl { get; set; }
+    public bool IsTrending { get; set; }
     public int LikeCount { get; set; }
     public int CommentCount { get; set; }
     public long? ParentPostId { get; set; }

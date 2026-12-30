@@ -22,6 +22,7 @@ public class Book
     public double? EstimatedHours { get; set; }
     public string? DifficultyLevel { get; set; }
     public string? Description { get; set; }
+    public string? HistoricalContext { get; set; }
     public int Priority { get; set; }
     public string ApprovalStatus { get; set; } = "pending_review";
     public long? ApprovedByUserId { get; set; }
