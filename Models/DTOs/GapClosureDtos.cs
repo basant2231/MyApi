@@ -34,6 +34,7 @@ public class GovernorateStatsSummaryDto
     public string Code { get; set; } = string.Empty;
     public string SvgRegionId { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
+    public string? NameAr { get; set; }
     public string? EconomicZone { get; set; }
     public long RegisteredParticipants { get; set; }
     public long ActiveParticipants { get; set; }

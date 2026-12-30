@@ -73,6 +73,128 @@ public class ReferenceController : ControllerBase
         return Ok(ApiResponse<GovernorateStatsSummaryDto>.Ok(item));
     }
 
+    /// <summary>
+    /// Full Governorates Competition Hub (`المحافظات`): caller's governorate hero card
+    /// (rank badge, KPIs, completion %, gap to #1, personal contribution %), map legend,
+    /// Top 5 rankings, and all 27 SVG heatmap regions backed by real-time aggregates.
+    /// </summary>
+    [HttpGet("governorates/hub")]
+    [ProducesResponseType(typeof(ApiResponse<GovernoratesHubResponse>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetGovernoratesHub([FromQuery] int topCount = 5)
+    {
+        var regions = await _db.Governorates.AsNoTracking().ToListAsync();
+        if (regions.Count == 0)
+            return NotFound(ApiResponse.Fail("No governorates configured.", 404));
+
+        var liveMap = new Dictionary<long, (long Reg, long Active, long Books)>();
+        await _db.Database.OpenConnectionAsync(HttpContext.RequestAborted);
+        try
+        {
+            var conn = _db.Database.GetDbConnection();
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT governorate_id, registered_participants, active_participants, books_total FROM nrp_get_governorate_live_totals();";
+            await using var r = await cmd.ExecuteReaderAsync(HttpContext.RequestAborted);
+            while (await r.ReadAsync(HttpContext.RequestAborted))
+                liveMap[r.GetInt64(0)] = (r.GetInt64(1), r.GetInt64(2), r.GetInt64(3));
+        }
+        finally
+        {
+            await _db.Database.CloseConnectionAsync();
+        }
+
+        var maxBooks = liveMap.Count == 0 ? 0L : liveMap.Values.Max(v => v.Books);
+        var entries = regions.Select(g =>
+        {
+            var (reg, active, books) = liveMap.GetValueOrDefault(g.Id);
+            var (tier, labelAr, colorKey) = GovernoratesHubHelper.ClassifyHeatmapTier(books, maxBooks);
+            return new GovernorateRankEntryDto
+            {
+                GovernorateId = g.Id,
+                Code = g.Code,
+                SvgRegionId = g.SvgRegionId,
+                NameEn = g.Name,
+                NameAr = g.NameAr ?? g.Name,
+                EconomicZone = g.EconomicZone,
+                RegisteredParticipants = reg,
+                ActiveParticipants = active,
+                BooksTotal = books,
+                BooksLabel = $"{HomeLibraryHelper.FormatCompactCount((int)Math.Min(int.MaxValue, books))} كتاب",
+                CompletionRate = GovernoratesHubHelper.ComputeCompletionRate(active, reg),
+                Tier = tier,
+                TierLabelAr = labelAr,
+                ColorKey = colorKey
+            };
+        })
+        .OrderByDescending(e => e.BooksTotal)
+        .ThenByDescending(e => e.RegisteredParticipants)
+        .ThenBy(e => e.NameEn, StringComparer.OrdinalIgnoreCase)
+        .ToList();
+
+        for (var i = 0; i < entries.Count; i++)
+            entries[i].RankPosition = i + 1;
+
+        var userId = GetUserId();
+        long? userGovId = null;
+        int myBooks = 0;
+        if (userId.HasValue)
+        {
+            userGovId = await _db.Users.AsNoTracking()
+                .Where(u => u.Id == userId.Value)
+                .Select(u => u.PrimaryGovernorateId)
+                .FirstOrDefaultAsync();
+
+            var mySubmitted = await _db.CompetitionSubmissions.AsNoTracking()
+                .Where(s => s.UserId == userId.Value)
+                .Select(s => (int?)s.BooksSubmittedCount)
+                .MaxAsync() ?? 0;
+            var myFinished = await _db.UserBooks.AsNoTracking()
+                .CountAsync(ub => ub.UserId == userId.Value && !ub.IsDeleted && ub.ReadStatus == "finished");
+            myBooks = Math.Max(mySubmitted, myFinished);
+        }
+
+        var myGov = (userGovId.HasValue ? entries.FirstOrDefault(e => e.GovernorateId == userGovId.Value) : null)
+                    ?? entries.FirstOrDefault(e => e.Code == "CAI")
+                    ?? entries[0];
+        myGov.IsMyGovernorate = true;
+
+        var first = entries[0];
+        var (progressPct, behind, gapMsg) = GovernoratesHubHelper.ComputeGapToFirst(
+            myGov.RankPosition, myGov.BooksTotal, first.BooksTotal, first.NameAr);
+
+        var hero = new MyGovernorateHeroDto
+        {
+            GovernorateId = myGov.GovernorateId,
+            Code = myGov.Code,
+            NameEn = myGov.NameEn,
+            NameAr = myGov.NameAr,
+            RankPosition = myGov.RankPosition,
+            RankLabel = $"#{myGov.RankPosition}",
+            RegisteredParticipants = myGov.RegisteredParticipants,
+            ParticipantsLabel = HomeLibraryHelper.FormatCompactCount((int)Math.Min(int.MaxValue, myGov.RegisteredParticipants)),
+            BooksTotal = myGov.BooksTotal,
+            BooksLabel = HomeLibraryHelper.FormatCompactCount((int)Math.Min(int.MaxValue, myGov.BooksTotal)),
+            CompletionRate = myGov.CompletionRate,
+            ProgressToFirstPercent = progressPct,
+            BooksBehindFirst = behind,
+            FirstPlaceGovernorateNameAr = first.NameAr,
+            GapMessageAr = gapMsg,
+            MyContribution = userId.HasValue
+                ? GovernoratesHubHelper.ComputeContribution(myBooks, myGov.BooksTotal, myGov.NameAr)
+                : null,
+            CtaTitleAr = myGov.RankPosition <= 1
+                ? $"حافظ على صدارة {myGov.NameAr}!"
+                : $"ساعد {myGov.NameAr} توصل المركز الأول!"
+        };
+
+        return Ok(ApiResponse<GovernoratesHubResponse>.Ok(new GovernoratesHubResponse
+        {
+            MyGovernorate = hero,
+            Legend = GovernoratesHubHelper.GetLegend().ToList(),
+            TopRankings = entries.Take(Math.Clamp(topCount, 1, 27)).ToList(),
+            MapRegions = entries
+        }));
+    }
+
     [HttpGet("faqs")]
     [OutputCache(PolicyName = "PublicReference60s", VaryByQueryKeys = ["category"])]
     [ProducesResponseType(typeof(ApiResponse<List<Faq>>), StatusCodes.Status200OK)]
@@ -174,6 +296,7 @@ public class ReferenceController : ControllerBase
                 Code = g.Code,
                 SvgRegionId = g.SvgRegionId,
                 Name = g.Name,
+                NameAr = g.NameAr ?? g.Name,
                 EconomicZone = g.EconomicZone,
                 RegisteredParticipants = p?.RegisteredParticipants ?? 0,
                 ActiveParticipants = p?.ActiveParticipants ?? 0,

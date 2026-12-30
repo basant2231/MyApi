@@ -641,6 +641,7 @@ public class AppDbContext : DbContext
             e.Property(x => x.Code).HasColumnName("code").HasMaxLength(16).IsRequired();
             e.Property(x => x.SvgRegionId).HasColumnName("svg_region_id").HasMaxLength(32).IsRequired();
             e.Property(x => x.Name).HasColumnName("name").HasMaxLength(80).IsRequired();
+            e.Property(x => x.NameAr).HasColumnName("name_ar").HasMaxLength(80);
             e.Property(x => x.EconomicZone).HasColumnName("economic_zone").HasMaxLength(60);
             e.Property(x => x.Description).HasColumnName("description");
             e.Property(x => x.CreatedAt).HasColumnName("created_at");

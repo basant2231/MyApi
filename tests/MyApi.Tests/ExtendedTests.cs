@@ -564,4 +564,30 @@ public class ExtendedTests
         Assert.Equal("azhar", WinnersHelper.NormalizeDivisionQuery("AZHAR"));
         Assert.Throws<InvalidOperationException>(() => WinnersHelper.NormalizeDivisionQuery("vip"));
     }
+
+    [Fact]
+    public void GovernoratesHubHelper_ComputesTiersCompletionGapAndContribution()
+    {
+        Assert.Equal((1, "ممتاز", "teal"), GovernoratesHubHelper.ClassifyHeatmapTier(900, 1000));
+        Assert.Equal((2, "جيد جداً", "green"), GovernoratesHubHelper.ClassifyHeatmapTier(600, 1000));
+        Assert.Equal((3, "جيد", "yellow"), GovernoratesHubHelper.ClassifyHeatmapTier(300, 1000));
+        Assert.Equal((4, "متوسط", "orange"), GovernoratesHubHelper.ClassifyHeatmapTier(100, 1000));
+
+        Assert.Equal(0.0, GovernoratesHubHelper.ComputeCompletionRate(0, 0));
+        Assert.Equal(95.0, GovernoratesHubHelper.ComputeCompletionRate(950, 1000));
+
+        var (pct1, behind1, msg1) = GovernoratesHubHelper.ComputeGapToFirst(1, 500, 500, "الجيزة");
+        Assert.Equal(100.0, pct1);
+        Assert.Equal(0, behind1);
+        Assert.Contains("المركز الأول", msg1);
+
+        var (pct2, behind2, msg2) = GovernoratesHubHelper.ComputeGapToFirst(2, 420, 500, "الجيزة");
+        Assert.Equal(84.0, pct2);
+        Assert.Equal(80, behind2);
+        Assert.Contains("الجيزة", msg2);
+
+        var contrib = GovernoratesHubHelper.ComputeContribution(12, 12000, "القاهرة");
+        Assert.Equal(0.1, contrib.ContributionPercent);
+        Assert.Contains("القاهرة", contrib.ContributionMessageAr);
+    }
 }
