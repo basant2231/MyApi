@@ -13,6 +13,7 @@ public class Asset
     public long? FileSizeBytes { get; set; }
     public double? Width { get; set; }
     public double? Height { get; set; }
+    public long? OwnerUserId { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 

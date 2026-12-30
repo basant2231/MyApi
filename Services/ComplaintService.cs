@@ -30,6 +30,7 @@ public class ComplaintService : IComplaintService
             {
                 Url = request.AttachmentUrl.Trim(),
                 Type = "complaint_attachment",
+                OwnerUserId = userId,
                 CreatedAt = DateTime.UtcNow
             };
             _db.Assets.Add(attachment);

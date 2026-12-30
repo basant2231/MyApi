@@ -13,7 +13,7 @@ public class UpdateBookRequest
     [MaxLength(2000, ErrorMessage = "Description must not exceed 2000 characters.")]
     public string? Description { get; set; }
 
-    [MaxLength(13, ErrorMessage = "ISBN must not exceed 13 characters.")]
+    [MaxLength(17, ErrorMessage = "ISBN must not exceed 17 characters.")]
     public string? Isbn { get; set; }
 
     [Url(ErrorMessage = "Invalid URL format.")]

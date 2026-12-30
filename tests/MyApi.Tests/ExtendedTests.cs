@@ -206,4 +206,32 @@ public class ExtendedTests
         Assert.True(nextCalled);
         Assert.Null(okCtx.Result);
     }
+
+    [Fact]
+    public void QaRegressionValidators_EnforceBookAndCommunityRules()
+    {
+        var bookValidator = new CreateBookRequestValidator();
+        Assert.True(bookValidator.Validate(new CreateBookRequest
+        {
+            Title = "Valid", Author = "Author", Isbn = "978-977-09-1234-5",
+            CoverImageUrl = "https://example.com/cover.jpg", EstimatedHours = 4.5, DifficultyLevel = "intermediate"
+        }).IsValid);
+        Assert.False(bookValidator.Validate(new CreateBookRequest
+        {
+            Title = "Bad Url", Author = "Author", CoverImageUrl = "not-a-url"
+        }).IsValid);
+        Assert.False(bookValidator.Validate(new CreateBookRequest
+        {
+            Title = "Bad Hours", Author = "Author", EstimatedHours = -2
+        }).IsValid);
+        Assert.False(bookValidator.Validate(new CreateBookRequest
+        {
+            Title = "Bad Diff", Author = "Author", DifficultyLevel = "expert"
+        }).IsValid);
+
+        var commValidator = new CreateCommunityRequestValidator();
+        Assert.False(commValidator.Validate(new CreateCommunityRequest { Name = "Test", JoinRequirement = "INVALID" }).IsValid);
+        Assert.True(commValidator.Validate(new CreateCommunityRequest { Name = "Test", JoinRequirement = "moderated" }).IsValid);
+        Assert.True(commValidator.Validate(new CreateCommunityRequest { Name = "Test", JoinRequirement = "invite_only" }).IsValid);
+    }
 }

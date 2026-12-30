@@ -5,6 +5,8 @@ using Microsoft.EntityFrameworkCore;
 using MyApi.Data;
 using MyApi.Models;
 using MyApi.Models.DTOs;
+using Npgsql;
+using NpgsqlTypes;
 
 namespace MyApi.Controllers;
 
@@ -26,25 +28,27 @@ public class ReviewsController : ControllerBase
         if (!await _db.Books.AnyAsync(b => b.Id == bookId && !b.IsDeleted))
             return NotFound(ApiResponse.Fail("Book not found.", 404));
 
-        var rows = await _db.Reviews.AsNoTracking()
+        var rawRows = await _db.Reviews.AsNoTracking()
             .Where(r => r.BookId == bookId && !r.IsDeleted)
             .OrderByDescending(r => r.CreatedAt)
-            .Select(r => new ReviewDto
-            {
-                Id = r.Id,
-                UserId = r.UserId,
-                Username = _db.Users.Where(u => u.Id == r.UserId).Select(u => u.Username).FirstOrDefault() ?? $"Reader #{r.UserId}",
-                BookId = r.BookId,
-                Rating = r.Rating,
-                Content = r.Content,
-                WouldRecommend = r.WouldRecommend,
-                MoodTag = r.MoodTag,
-                DifficultyLevel = r.DifficultyLevel,
-                IsSpoiler = r.IsSpoiler,
-                CreatedAt = r.CreatedAt,
-                UpdatedAt = r.UpdatedAt
-            })
             .ToListAsync();
+
+        var usernameMap = await ResolvePublicUsernamesAsync(rawRows.Select(r => r.UserId).Distinct().ToArray());
+        var rows = rawRows.Select(r => new ReviewDto
+        {
+            Id = r.Id,
+            UserId = r.UserId,
+            Username = usernameMap.GetValueOrDefault(r.UserId, $"Reader #{r.UserId}"),
+            BookId = r.BookId,
+            Rating = r.Rating,
+            Content = r.Content,
+            WouldRecommend = r.WouldRecommend,
+            MoodTag = r.MoodTag,
+            DifficultyLevel = r.DifficultyLevel,
+            IsSpoiler = r.IsSpoiler,
+            CreatedAt = r.CreatedAt,
+            UpdatedAt = r.UpdatedAt
+        }).ToList();
 
         return Ok(ApiResponse<List<ReviewDto>>.Ok(rows));
     }
@@ -123,7 +127,7 @@ public class ReviewsController : ControllerBase
         var userId = GetUserId();
         if (userId is null) return Unauthorized(ApiResponse.Fail("Invalid token.", 401));
 
-        var review = await _db.Reviews.Include(r => r.User).FirstOrDefaultAsync(r => r.Id == id && !r.IsDeleted);
+        var review = await _db.Reviews.FirstOrDefaultAsync(r => r.Id == id && !r.IsDeleted);
         if (review is null) return NotFound(ApiResponse.Fail("Review not found.", 404));
         if (review.UserId != userId.Value && !IsStaff())
             return StatusCode(403, ApiResponse.Fail("You can only edit your own reviews.", 403));
@@ -141,11 +145,12 @@ public class ReviewsController : ControllerBase
         review.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
 
+        var usernameMap = await ResolvePublicUsernamesAsync([review.UserId]);
         return Ok(ApiResponse<ReviewDto>.Ok(new ReviewDto
         {
             Id = review.Id,
             UserId = review.UserId,
-            Username = review.User.Username,
+            Username = usernameMap.GetValueOrDefault(review.UserId, User.FindFirst(ClaimTypes.Name)?.Value ?? $"Reader #{review.UserId}"),
             BookId = review.BookId,
             Rating = review.Rating,
             Content = review.Content,
@@ -187,4 +192,27 @@ public class ReviewsController : ControllerBase
 
     private bool IsStaff()
         => User.FindFirst("user_type")?.Value is "admin" or "coordinator";
+
+    private async Task<Dictionary<long, string>> ResolvePublicUsernamesAsync(long[] userIds)
+    {
+        var map = new Dictionary<long, string>();
+        if (userIds.Length == 0) return map;
+
+        await _db.Database.OpenConnectionAsync(HttpContext.RequestAborted);
+        try
+        {
+            var conn = _db.Database.GetDbConnection();
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT user_id, username FROM nrp_get_public_usernames(@ids);";
+            cmd.Parameters.Add(new NpgsqlParameter("@ids", NpgsqlDbType.Array | NpgsqlDbType.Bigint) { Value = userIds });
+            await using var reader = await cmd.ExecuteReaderAsync(HttpContext.RequestAborted);
+            while (await reader.ReadAsync(HttpContext.RequestAborted))
+                map[reader.GetInt64(0)] = reader.GetString(1);
+        }
+        finally
+        {
+            await _db.Database.CloseConnectionAsync();
+        }
+        return map;
+    }
 }

@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -82,6 +83,7 @@ public class FilesController : ControllerBase
                 AltText = altText?.Trim(),
                 MimeType = detectedMime,
                 FileSizeBytes = file.Length,
+                OwnerUserId = GetUserId(),
                 CreatedAt = DateTime.UtcNow
             };
             _db.Assets.Add(asset);
@@ -96,16 +98,23 @@ public class FilesController : ControllerBase
     }
 
     [HttpGet("{id:long}/content")]
-    [Produces("application/octet-stream")]
-    [ProducesResponseType(typeof(PhysicalFileResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(FileStreamResult), StatusCodes.Status200OK)]
     public async Task<IActionResult> Download(long id)
     {
         var asset = await _db.Assets.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id);
         if (asset is null)
             return NotFound(ApiResponse.Fail("File not found.", 404));
 
-        if (PrivateTypes.Contains(asset.Type) && User.Identity?.IsAuthenticated != true)
-            return Unauthorized(ApiResponse.Fail("Authentication required to view this file.", 401));
+        if (PrivateTypes.Contains(asset.Type))
+        {
+            var callerId = GetUserId();
+            if (callerId is null)
+                return Unauthorized(ApiResponse.Fail("Authentication required to view this file.", 401));
+
+            var isOwner = asset.OwnerUserId.HasValue && asset.OwnerUserId.Value == callerId.Value;
+            if (!isOwner && !IsStaff())
+                return StatusCode(StatusCodes.Status403Forbidden, ApiResponse.Fail("You do not have permission to access this file.", 403));
+        }
 
         var fileName = ExtractStoredFileName(asset.Url);
         if (fileName is null)
@@ -118,6 +127,15 @@ public class FilesController : ControllerBase
         Response.Headers.XContentTypeOptions = "nosniff";
         return File(stream, asset.MimeType ?? "application/octet-stream");
     }
+
+    private long? GetUserId()
+    {
+        var claim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        return claim is not null && long.TryParse(claim, out var id) ? id : null;
+    }
+
+    private bool IsStaff()
+        => User.FindFirst("user_type")?.Value is "admin" or "coordinator";
 
     public static string? DetectMimeFromMagicBytes(string extension, ReadOnlySpan<byte> header)
     {

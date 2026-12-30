@@ -108,10 +108,14 @@ try
                     context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                     context.Response.ContentType = "application/json";
 
+                    var message = context.AuthenticateFailure is SecurityTokenExpiredException
+                        ? "Access token has expired. Call /api/auth/refresh-token or login again, then update the Authorize token."
+                        : "You are not authenticated. Please login first.";
+
                     var response = new
                     {
                         success = false,
-                        message = "You are not authenticated. Please login first.",
+                        message,
                         statusCode = 401
                     };
 
@@ -243,6 +247,7 @@ try
     // Prevent large payload DoS attacks (1 MB max per request)
     builder.WebHost.ConfigureKestrel(options =>
     {
+        options.AddServerHeader = false;
         options.Limits.MaxRequestBodySize = 1_048_576; // 1 MB
     });
 

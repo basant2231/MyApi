@@ -242,6 +242,7 @@ public class AppDbContext : DbContext
             e.Property(x => x.FileSizeBytes).HasColumnName("file_size_bytes");
             e.Property(x => x.Width).HasColumnName("width");
             e.Property(x => x.Height).HasColumnName("height");
+            e.Property(x => x.OwnerUserId).HasColumnName("owner_user_id");
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
         });
 

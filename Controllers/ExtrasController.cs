@@ -240,8 +240,18 @@ public class ExtrasController : ControllerBase
     [Tags("Files")]
     [ProducesResponseType(typeof(ApiResponse<List<LargeAsset>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> ListLargeAssets()
-        => Ok(ApiResponse<List<LargeAsset>>.Ok(
-            await _db.LargeAssets.AsNoTracking().OrderByDescending(l => l.CreatedAt).Take(50).ToListAsync()));
+    {
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized(ApiResponse.Fail("Invalid token.", 401));
+
+        var isStaff = User.FindFirst("user_type")?.Value is "admin" or "coordinator" or "auditor";
+        var q = _db.LargeAssets.AsNoTracking().AsQueryable();
+        if (!isStaff)
+            q = q.Where(l => l.UploadedByUserId == userId.Value);
+
+        return Ok(ApiResponse<List<LargeAsset>>.Ok(
+            await q.OrderByDescending(l => l.CreatedAt).Take(50).ToListAsync()));
+    }
 
     [Authorize]
     [HttpPost("files/large")]

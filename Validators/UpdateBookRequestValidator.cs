@@ -31,6 +31,19 @@ public class UpdateBookRequestValidator : AbstractValidator<UpdateBookRequest>
             .MaximumLength(50).WithMessage("Genre must not exceed 50 characters.")
             .When(x => x.Genre is not null);
 
+        RuleFor(x => x.CoverImageUrl)
+            .Must(u => Uri.TryCreate(u, UriKind.Absolute, out _)).WithMessage("Invalid URL format.")
+            .When(x => !string.IsNullOrEmpty(x.CoverImageUrl));
+
+        RuleFor(x => x.EstimatedHours)
+            .GreaterThanOrEqualTo(0).WithMessage("Estimated hours must be non-negative.")
+            .When(x => x.EstimatedHours.HasValue);
+
+        RuleFor(x => x.DifficultyLevel)
+            .Must(d => d!.Trim().ToLowerInvariant() is "beginner" or "intermediate" or "advanced")
+            .WithMessage("DifficultyLevel must be 'beginner', 'intermediate', or 'advanced'.")
+            .When(x => !string.IsNullOrWhiteSpace(x.DifficultyLevel));
+
         RuleFor(x => x.PublishedDate)
             .LessThanOrEqualTo(DateTime.UtcNow).WithMessage("Published date cannot be in the future.")
             .When(x => x.PublishedDate.HasValue);

@@ -25,6 +25,7 @@ public class CoordinatorController : ControllerBase
         _renderer = renderer;
     }
 
+    [Authorize(Policy = "RequireCoordinatorOrAdmin")]
     [HttpGet("profile")]
     [ProducesResponseType(typeof(ApiResponse<CoordinatorProfile>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetProfile()
@@ -37,6 +38,7 @@ public class CoordinatorController : ControllerBase
         return Ok(ApiResponse<CoordinatorProfile>.Ok(profile));
     }
 
+    [Authorize(Policy = "RequireCoordinatorOrAdmin")]
     [HttpPut("profile")]
     [ProducesResponseType(typeof(ApiResponse<CoordinatorProfile>), StatusCodes.Status200OK)]
     public async Task<IActionResult> UpsertProfile([FromBody] UpsertCoordinatorProfileRequest request)
@@ -84,7 +86,13 @@ public class CoordinatorController : ControllerBase
         Asset? doc = null;
         if (!string.IsNullOrWhiteSpace(request.DocumentUrl))
         {
-            doc = new Asset { Url = request.DocumentUrl.Trim(), Type = "verification_doc", CreatedAt = DateTime.UtcNow };
+            doc = new Asset
+            {
+                Url = request.DocumentUrl.Trim(),
+                Type = "verification_doc",
+                OwnerUserId = userId.Value,
+                CreatedAt = DateTime.UtcNow
+            };
             _db.Assets.Add(doc);
             await _db.SaveChangesAsync();
         }

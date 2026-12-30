@@ -361,6 +361,17 @@ public class RecordAnalyticsEventRequestValidator : AbstractValidator<RecordAnal
     }
 }
 
+public class CreateCommunityRequestValidator : AbstractValidator<CreateCommunityRequest>
+{
+    public CreateCommunityRequestValidator()
+    {
+        RuleFor(x => x.Name).NotEmpty().MaximumLength(150);
+        RuleFor(x => x.JoinRequirement)
+            .Must(j => j is "open" or "moderated" or "invite_only")
+            .WithMessage("JoinRequirement must be 'open', 'moderated', or 'invite_only'.");
+    }
+}
+
 public class UpdateGovernorateLegacyStatsRequestValidator : AbstractValidator<UpdateGovernorateLegacyStatsRequest>
 {
     public UpdateGovernorateLegacyStatsRequestValidator()

@@ -264,6 +264,10 @@ public class BooksController : ControllerBase
         {
             return NotFound(ApiResponse.Fail("Book not found.", 404));
         }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(ApiResponse.Fail(ex.Message));
+        }
     }
 
     /// <summary>

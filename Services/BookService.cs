@@ -299,6 +299,10 @@ public class BookService : IBookService
 
         if (request.CurrentPage.HasValue && request.CurrentPage.Value >= 1)
         {
+            if (book.PageCount.HasValue && request.CurrentPage.Value > book.PageCount.Value)
+                throw new InvalidOperationException(
+                    $"Current page ({request.CurrentPage.Value}) cannot exceed the book's total pages ({book.PageCount.Value}).");
+
             if (session is null)
             {
                 session = new ReadingSession

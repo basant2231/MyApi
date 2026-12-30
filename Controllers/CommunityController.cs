@@ -131,9 +131,22 @@ public class CommunityController : ControllerBase
         var userId = GetUserId();
         if (userId is null) return Unauthorized(ApiResponse.Fail("Invalid token.", 401));
         if (string.IsNullOrWhiteSpace(request.Content)) return BadRequest(ApiResponse.Fail("Content is required."));
-        if (!await _db.Communities.AnyAsync(c => c.Id == id && c.IsActive))
+        var comm = await _db.Communities.FirstOrDefaultAsync(c => c.Id == id && c.IsActive);
+        if (comm is null)
             return NotFound(ApiResponse.Fail("Community not found.", 404));
 
+        var isStaff = User.FindFirst("user_type")?.Value is "admin" or "coordinator";
+        var isOwner = comm.OwnerId == userId.Value;
+        if (comm.JoinRequirement is "moderated" or "invite_only" && !isStaff && !isOwner)
+        {
+            var isActiveMember = await _db.CommunityMembers.AnyAsync(m =>
+                m.CommunityId == id && m.UserId == userId.Value && m.Status == "active");
+            if (!isActiveMember)
+                return StatusCode(StatusCodes.Status403Forbidden,
+                    ApiResponse.Fail("Active community membership is required to post in this community.", 403));
+        }
+
+        var autoApprove = comm.JoinRequirement != "moderated" || isStaff || isOwner;
         var post = new CommunityPost
         {
             CommunityId = id,
@@ -142,14 +155,15 @@ public class CommunityController : ControllerBase
             Title = request.Title?.Trim(),
             Content = request.Content.Trim(),
             ParentPostId = request.ParentPostId,
-            ModerationStatus = "approved",
-            IsApproved = true,
+            ModerationStatus = autoApprove ? "approved" : "pending",
+            IsApproved = autoApprove,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
         };
         _db.CommunityPosts.Add(post);
         await _db.SaveChangesAsync();
-        return StatusCode(201, ApiResponse<CommunityPost>.Created(post, "Post published."));
+        return StatusCode(201, ApiResponse<CommunityPost>.Created(post,
+            autoApprove ? "Post published." : "Post submitted for moderator approval."));
     }
 
     [Authorize]

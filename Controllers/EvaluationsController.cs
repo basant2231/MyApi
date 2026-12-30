@@ -42,6 +42,17 @@ public class EvaluationsController : ControllerBase
         if (request.CommitteeLevel is not ("school" or "administration" or "governorate" or "national"))
             return BadRequest(ApiResponse.Fail("Invalid committeeLevel."));
 
+        var seasonExists = await _db.CompetitionSeasons.AnyAsync(s => s.Id == request.SeasonId);
+        if (!seasonExists)
+            return NotFound(ApiResponse.Fail("Competition season not found.", 404));
+
+        var stageExists = await _db.CompetitionStages.AnyAsync(s => s.Id == request.StageId && s.SeasonId == request.SeasonId);
+        if (!stageExists)
+            return BadRequest(ApiResponse.Fail("Competition stage does not exist for this season."));
+
+        if (request.GovernorateId.HasValue && !await _db.Governorates.AnyAsync(g => g.Id == request.GovernorateId.Value))
+            return BadRequest(ApiResponse.Fail("Invalid governorateId."));
+
         var committee = new EvaluationCommittee
         {
             SeasonId = request.SeasonId,
@@ -107,6 +118,13 @@ public class EvaluationsController : ControllerBase
         if (string.IsNullOrWhiteSpace(request.Name)) return BadRequest(ApiResponse.Fail("Rubric name is required."));
         if (request.MaxTotalScore <= 0 || request.PassingScore < 0 || request.PassingScore > request.MaxTotalScore)
             return BadRequest(ApiResponse.Fail("Invalid scoring thresholds."));
+
+        if (!await _db.CompetitionSeasons.AnyAsync(s => s.Id == request.SeasonId))
+            return NotFound(ApiResponse.Fail("Competition season not found.", 404));
+        if (!await _db.CompetitionCategories.AnyAsync(c => c.Id == request.CategoryId))
+            return NotFound(ApiResponse.Fail("Competition category not found.", 404));
+        if (!await _db.CompetitionStages.AnyAsync(s => s.Id == request.StageId && s.SeasonId == request.SeasonId))
+            return BadRequest(ApiResponse.Fail("Competition stage does not exist for this season."));
 
         var rubric = new EvaluationRubric
         {
@@ -268,8 +286,26 @@ public class EvaluationsController : ControllerBase
         if (eval is null) return NotFound(ApiResponse.Fail("Evaluation not found.", 404));
         if (eval.EvaluatorUserId != userId.Value)
             return StatusCode(403, ApiResponse.Fail("You can only score your own evaluation.", 403));
-        if (eval.EvaluationStatus == "finalized")
-            return BadRequest(ApiResponse.Fail("Finalized evaluations cannot be modified."));
+        if (eval.EvaluationStatus != "draft")
+            return BadRequest(ApiResponse.Fail($"Evaluations in status '{eval.EvaluationStatus}' cannot be modified."));
+
+        if (!string.IsNullOrWhiteSpace(request.Recommendation)
+            && request.Recommendation.Trim().ToLowerInvariant() is not ("advance" or "hold" or "reject" or "winner"))
+            return BadRequest(ApiResponse.Fail("Invalid recommendation."));
+
+        var criteriaMap = await _db.EvaluationCriteria.AsNoTracking()
+            .Where(c => c.RubricId == eval.RubricId)
+            .ToDictionaryAsync(c => c.Id);
+
+        foreach (var input in request.Scores)
+        {
+            if (!criteriaMap.TryGetValue(input.CriterionId, out var criterion))
+                return BadRequest(ApiResponse.Fail($"Criterion {input.CriterionId} does not belong to rubric {eval.RubricId}."));
+
+            if (input.Score < 0 || input.Score > criterion.MaxScore)
+                return BadRequest(ApiResponse.Fail(
+                    $"Score {input.Score} for criterion '{criterion.Name}' must be between 0 and {criterion.MaxScore}."));
+        }
 
         foreach (var input in request.Scores)
         {
@@ -281,13 +317,13 @@ public class EvaluationsController : ControllerBase
                     EvaluationId = id,
                     RubricId = eval.RubricId,
                     CriterionId = input.CriterionId,
-                    Score = Math.Max(0, input.Score),
+                    Score = input.Score,
                     Comments = input.Comments?.Trim()
                 });
             }
             else
             {
-                existing.Score = Math.Max(0, input.Score);
+                existing.Score = input.Score;
                 existing.Comments = input.Comments?.Trim();
             }
         }

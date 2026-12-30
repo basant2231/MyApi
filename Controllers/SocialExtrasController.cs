@@ -274,8 +274,17 @@ public class SocialExtrasController : ControllerBase
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> AttachPostTag(long postId, [FromBody] AttachPostTagRequest request)
     {
-        if (!await _db.CommunityPosts.AnyAsync(p => p.Id == postId && !p.IsDeleted))
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized(ApiResponse.Fail("Invalid token.", 401));
+
+        var post = await _db.CommunityPosts.AsNoTracking().FirstOrDefaultAsync(p => p.Id == postId && !p.IsDeleted);
+        if (post is null)
             return NotFound(ApiResponse.Fail("Post not found.", 404));
+
+        var isStaff = User.FindFirst("user_type")?.Value is "admin" or "coordinator";
+        if (post.UserId != userId.Value && !isStaff)
+            return StatusCode(StatusCodes.Status403Forbidden, ApiResponse.Fail("You can only tag your own posts.", 403));
+
         if (!await _db.Tags.AnyAsync(t => t.Id == request.TagId))
             return NotFound(ApiResponse.Fail("Tag not found.", 404));
 

@@ -151,8 +151,28 @@ public class MessagingController : ControllerBase
     [HttpGet("broadcasts")]
     [ProducesResponseType(typeof(ApiResponse<List<BroadcastCampaign>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetBroadcasts()
-        => Ok(ApiResponse<List<BroadcastCampaign>>.Ok(
-            await _db.BroadcastCampaigns.AsNoTracking().OrderByDescending(b => b.CreatedAt).Take(50).ToListAsync()));
+    {
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized(ApiResponse.Fail("Invalid token.", 401));
+
+        var isStaff = User.FindFirst("user_type")?.Value is "admin" or "coordinator" or "auditor";
+        if (isStaff)
+        {
+            return Ok(ApiResponse<List<BroadcastCampaign>>.Ok(
+                await _db.BroadcastCampaigns.AsNoTracking().OrderByDescending(b => b.CreatedAt).Take(50).ToListAsync()));
+        }
+
+        var recipientCampaignIds = _db.BroadcastRecipients.AsNoTracking()
+            .Where(r => r.UserId == userId.Value)
+            .Select(r => r.BroadcastId);
+
+        var rows = await _db.BroadcastCampaigns.AsNoTracking()
+            .Where(b => recipientCampaignIds.Contains(b.Id))
+            .OrderByDescending(b => b.CreatedAt)
+            .Take(50)
+            .ToListAsync();
+        return Ok(ApiResponse<List<BroadcastCampaign>>.Ok(rows));
+    }
 
     [Authorize(Policy = "RequireCoordinatorOrAdmin")]
     [HttpPost("broadcasts")]

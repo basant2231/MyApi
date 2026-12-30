@@ -1,5 +1,7 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace MyApi.Middleware;
 
@@ -46,6 +48,8 @@ public class ExceptionHandlingMiddleware
             KeyNotFoundException => (HttpStatusCode.NotFound, "Resource not found."),
             InvalidOperationException e => (HttpStatusCode.BadRequest, e.Message),
             ArgumentException e => (HttpStatusCode.BadRequest, e.Message),
+            DbUpdateException { InnerException: PostgresException pg } => MapPostgresException(pg),
+            PostgresException pg => MapPostgresException(pg),
             _ => (HttpStatusCode.InternalServerError, "An unexpected error occurred. Please try again later.")
         };
 
@@ -66,5 +70,15 @@ public class ExceptionHandlingMiddleware
 
         await context.Response.WriteAsync(json);
     }
+
+    private static (HttpStatusCode, string) MapPostgresException(PostgresException pg) => pg.SqlState switch
+    {
+        "23505" => (HttpStatusCode.Conflict, "A record with the same unique value already exists."),
+        "23503" => (HttpStatusCode.BadRequest, "Referenced record does not exist or cannot be removed while referenced."),
+        "23514" => (HttpStatusCode.BadRequest, "One or more values violate database validation constraints."),
+        "P0001" => (HttpStatusCode.BadRequest, "The operation violates a business integrity rule."),
+        "42501" => (HttpStatusCode.Forbidden, "You do not have permission to perform this action."),
+        _ => (HttpStatusCode.InternalServerError, "An unexpected error occurred. Please try again later.")
+    };
 }
 
