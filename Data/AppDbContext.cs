@@ -122,6 +122,9 @@ public class AppDbContext : DbContext
     public DbSet<UserBookmarkedClub> UserBookmarkedClubs => Set<UserBookmarkedClub>();
     public DbSet<CompetitionPrize> CompetitionPrizes => Set<CompetitionPrize>();
     public DbSet<GovernorateRankSnapshot> GovernorateRankSnapshots => Set<GovernorateRankSnapshot>();
+    public DbSet<QuoteLike> QuoteLikes => Set<QuoteLike>();
+    public DbSet<CommunityMessage> CommunityMessages => Set<CommunityMessage>();
+    public DbSet<CommunityMessageReaction> CommunityMessageReactions => Set<CommunityMessageReaction>();
     public DbSet<SyncConflict> SyncConflicts => Set<SyncConflict>();
 
     // Extended read-only views & materialized views (10 — bringing coverage to 11/11)
@@ -284,6 +287,9 @@ public class AppDbContext : DbContext
             e.Property(x => x.Description).HasColumnName("description");
             e.Property(x => x.IconAssetId).HasColumnName("icon_asset_id");
             e.Property(x => x.RouteTarget).HasColumnName("route_target").HasMaxLength(100);
+            e.Property(x => x.HeroSubtitleAr).HasColumnName("hero_subtitle_ar").HasMaxLength(200);
+            e.Property(x => x.HeroImageAssetId).HasColumnName("hero_image_asset_id");
+            e.Property(x => x.AccentColor).HasColumnName("accent_color").HasMaxLength(20).IsRequired();
             e.Property(x => x.IsVisible).HasColumnName("is_visible");
             e.Property(x => x.IsOnboardingInterest).HasColumnName("is_onboarding_interest");
             e.Property(x => x.OnboardingOrder).HasColumnName("onboarding_order");
@@ -297,6 +303,11 @@ public class AppDbContext : DbContext
             e.HasOne(x => x.IconAsset)
                 .WithMany()
                 .HasForeignKey(x => x.IconAssetId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            e.HasOne(x => x.HeroImageAsset)
+                .WithMany()
+                .HasForeignKey(x => x.HeroImageAssetId)
                 .OnDelete(DeleteBehavior.SetNull);
 
             e.HasOne(x => x.ParentCategory)
@@ -813,6 +824,45 @@ public class AppDbContext : DbContext
             e.Property(x => x.RankPosition).HasColumnName("rank_position");
             e.Property(x => x.TotalBooksSubmitted).HasColumnName("total_books_submitted");
             e.Property(x => x.TotalParticipants).HasColumnName("total_participants");
+        });
+
+        modelBuilder.Entity<QuoteLike>(e =>
+        {
+            e.ToTable("quote_likes");
+            e.HasKey(x => new { x.QuoteId, x.UserId });
+            e.Property(x => x.QuoteId).HasColumnName("quote_id");
+            e.Property(x => x.UserId).HasColumnName("user_id");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+        });
+
+        modelBuilder.Entity<CommunityMessage>(e =>
+        {
+            e.ToTable("community_messages");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").UseIdentityAlwaysColumn();
+            e.Property(x => x.CommunityId).HasColumnName("community_id");
+            e.Property(x => x.SenderUserId).HasColumnName("sender_user_id");
+            e.Property(x => x.MessageType).HasColumnName("message_type").HasMaxLength(24).IsRequired();
+            e.Property(x => x.Content).HasColumnName("content");
+            e.Property(x => x.BookId).HasColumnName("book_id");
+            e.Property(x => x.QuoteId).HasColumnName("quote_id");
+            e.Property(x => x.PollId).HasColumnName("poll_id");
+            e.Property(x => x.ChallengeId).HasColumnName("challenge_id");
+            e.Property(x => x.AttachmentAssetId).HasColumnName("attachment_asset_id");
+            e.Property(x => x.ProgressPercent).HasColumnName("progress_percent");
+            e.Property(x => x.PagesRead).HasColumnName("pages_read");
+            e.Property(x => x.IsDeleted).HasColumnName("is_deleted");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+        });
+
+        modelBuilder.Entity<CommunityMessageReaction>(e =>
+        {
+            e.ToTable("community_message_reactions");
+            e.HasKey(x => new { x.MessageId, x.UserId, x.ReactionType });
+            e.Property(x => x.MessageId).HasColumnName("message_id");
+            e.Property(x => x.UserId).HasColumnName("user_id");
+            e.Property(x => x.ReactionType).HasColumnName("reaction_type").HasMaxLength(20).IsRequired();
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
         });
 
         modelBuilder.ApplyPhaseCConfiguration();

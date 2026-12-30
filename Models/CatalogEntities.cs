@@ -43,6 +43,10 @@ public class Category
     public long? IconAssetId { get; set; }
     public Asset? IconAsset { get; set; }
     public string? RouteTarget { get; set; }
+    public string? HeroSubtitleAr { get; set; }
+    public long? HeroImageAssetId { get; set; }
+    public Asset? HeroImageAsset { get; set; }
+    public string AccentColor { get; set; } = "teal";
     public bool IsVisible { get; set; } = true;
     public bool IsOnboardingInterest { get; set; }
     public short? OnboardingOrder { get; set; }

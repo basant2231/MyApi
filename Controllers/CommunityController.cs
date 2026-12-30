@@ -487,12 +487,75 @@ public class CommunityController : ControllerBase
 
     // ── Quotes ──
     [HttpGet("quotes")]
-    [ProducesResponseType(typeof(ApiResponse<List<Quote>>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<List<QuoteDetailDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetQuotes([FromQuery] long? bookId = null)
     {
         var q = _db.Quotes.AsNoTracking().Where(x => !x.IsDeleted);
         if (bookId.HasValue) q = q.Where(x => x.BookId == bookId.Value);
-        return Ok(ApiResponse<List<Quote>>.Ok(await q.OrderByDescending(x => x.CreatedAt).Take(50).ToListAsync()));
+        var quotes = await q.OrderByDescending(x => x.CreatedAt).Take(50).ToListAsync();
+        var quoteIds = quotes.Select(x => x.Id).ToArray();
+        var bookIds = quotes.Where(x => x.BookId.HasValue).Select(x => x.BookId!.Value).Distinct().ToList();
+        var authorIds = quotes.Where(x => x.AuthorId.HasValue).Select(x => x.AuthorId!.Value).Distinct().ToList();
+        var books = bookIds.Count == 0 ? new Dictionary<long, string>() : await _db.Books.AsNoTracking().Where(b => bookIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, b => b.Title);
+        var authors = authorIds.Count == 0 ? new Dictionary<long, string>() : await _db.Authors.AsNoTracking().Where(a => authorIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.Name);
+        var shareCounts = await SocialLookupHelper.LoadShareCountsAsync(_db, "quote", quoteIds, HttpContext.RequestAborted);
+        var viewerId = GetUserId();
+        var likedIds = viewerId.HasValue && quoteIds.Length > 0
+            ? (await _db.QuoteLikes.AsNoTracking()
+                .Where(ql => ql.UserId == viewerId.Value && quoteIds.Contains(ql.QuoteId))
+                .Select(ql => ql.QuoteId).ToListAsync()).ToHashSet()
+            : [];
+
+        var dtos = quotes.Select(x => new QuoteDetailDto
+        {
+            Id = x.Id,
+            UserId = x.UserId,
+            BookId = x.BookId,
+            BookTitle = x.BookId.HasValue ? books.GetValueOrDefault(x.BookId.Value) : null,
+            AuthorId = x.AuthorId,
+            AuthorName = x.AuthorId.HasValue ? authors.GetValueOrDefault(x.AuthorId.Value) : null,
+            Text = x.Text,
+            PageNumber = x.PageNumber,
+            LikeCount = x.LikeCount,
+            ShareCount = shareCounts.GetValueOrDefault(x.Id),
+            IsLikedByMe = likedIds.Contains(x.Id),
+            CreatedAt = x.CreatedAt
+        }).ToList();
+        return Ok(ApiResponse<List<QuoteDetailDto>>.Ok(dtos));
+    }
+
+    [Authorize]
+    [HttpPost("quotes/{id:long}/like")]
+    [ProducesResponseType(typeof(ApiResponse<QuoteLikeToggleResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ToggleQuoteLike(long id)
+    {
+        var userId = GetUserId();
+        if (userId is null) return Unauthorized(ApiResponse.Fail("Invalid token.", 401));
+        if (!await _db.Quotes.AsNoTracking().AnyAsync(x => x.Id == id && !x.IsDeleted))
+            return NotFound(ApiResponse.Fail("Quote not found.", 404));
+
+        var existing = await _db.QuoteLikes.FindAsync(id, userId.Value);
+        bool isLiked;
+        if (existing is not null)
+        {
+            _db.QuoteLikes.Remove(existing);
+            isLiked = false;
+        }
+        else
+        {
+            _db.QuoteLikes.Add(new QuoteLike { QuoteId = id, UserId = userId.Value, CreatedAt = DateTime.UtcNow });
+            isLiked = true;
+        }
+        await _db.SaveChangesAsync(); // trg_quote_likes_count syncs quotes.like_count
+
+        var likeCount = await _db.Quotes.AsNoTracking().Where(x => x.Id == id).Select(x => x.LikeCount).FirstAsync();
+        return Ok(ApiResponse<QuoteLikeToggleResponse>.Ok(new QuoteLikeToggleResponse
+        {
+            QuoteId = id,
+            IsLiked = isLiked,
+            LikeCount = likeCount
+        }, isLiked ? "Quote liked." : "Quote unliked."));
     }
 
     [Authorize]

@@ -337,6 +337,10 @@ public class Community
     public long OwnerId { get; set; }
     public string JoinRequirement { get; set; } = "open";
     public bool RestrictedToLinkedCategory { get; set; }
+    public long? CoverAssetId { get; set; }
+    public string AccentColor { get; set; } = "teal";
+    public string? CurrentTopic { get; set; }
+    public long? PinnedBookId { get; set; }
     public int MemberCount { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

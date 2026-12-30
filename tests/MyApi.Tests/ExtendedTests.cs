@@ -513,4 +513,23 @@ public class ExtendedTests
         Assert.False(catVal.Validate(new SelectCategoryRequest { CategoryId = 0 }).IsValid);
         Assert.True(catVal.Validate(new SelectCategoryRequest { CategoryId = 2 }).IsValid);
     }
+
+    [Fact]
+    public void CommunityMessageValidators_EnforceTypePayloadAndReactions()
+    {
+        var msgVal = new CreateCommunityMessageRequestValidator();
+        Assert.False(msgVal.Validate(new CreateCommunityMessageRequest { MessageType = "invalid", Content = "hi" }).IsValid);
+        Assert.False(msgVal.Validate(new CreateCommunityMessageRequest { MessageType = "text", Content = "   " }).IsValid);
+        Assert.False(msgVal.Validate(new CreateCommunityMessageRequest { MessageType = "progress_share", BookId = 5, ProgressPercent = 120 }).IsValid);
+        Assert.False(msgVal.Validate(new CreateCommunityMessageRequest { MessageType = "progress_share", BookId = 5, PagesRead = -1 }).IsValid);
+        Assert.True(msgVal.Validate(new CreateCommunityMessageRequest { MessageType = "text", Content = "Hello community!" }).IsValid);
+        Assert.True(msgVal.Validate(new CreateCommunityMessageRequest { MessageType = "progress_share", BookId = 5, ProgressPercent = 72, PagesRead = 140 }).IsValid);
+        Assert.True(msgVal.Validate(new CreateCommunityMessageRequest { MessageType = "quote", QuoteId = 1 }).IsValid);
+
+        var rxVal = new ReactCommunityMessageRequestValidator();
+        Assert.False(rxVal.Validate(new ReactCommunityMessageRequest { ReactionType = "angry" }).IsValid);
+        Assert.True(rxVal.Validate(new ReactCommunityMessageRequest { ReactionType = "fire" }).IsValid);
+        Assert.True(rxVal.Validate(new ReactCommunityMessageRequest { ReactionType = "love" }).IsValid);
+        Assert.True(rxVal.Validate(new ReactCommunityMessageRequest { ReactionType = "sparkle" }).IsValid);
+    }
 }

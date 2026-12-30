@@ -392,6 +392,10 @@ public static class PhaseCModelConfig
             e.Property(x => x.OwnerId).HasColumnName("owner_id");
             e.Property(x => x.JoinRequirement).HasColumnName("join_requirement");
             e.Property(x => x.RestrictedToLinkedCategory).HasColumnName("restricted_to_linked_category");
+            e.Property(x => x.CoverAssetId).HasColumnName("cover_asset_id");
+            e.Property(x => x.AccentColor).HasColumnName("accent_color");
+            e.Property(x => x.CurrentTopic).HasColumnName("current_topic");
+            e.Property(x => x.PinnedBookId).HasColumnName("pinned_book_id");
             e.Property(x => x.MemberCount).HasColumnName("member_count");
             e.Property(x => x.IsActive).HasColumnName("is_active");
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
