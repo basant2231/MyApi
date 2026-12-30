@@ -147,7 +147,7 @@ public class EngagementController : ControllerBase
         if (request.MinutesRead < 0 || request.PagesRead < 0 || request.SessionsCount < 0)
             return BadRequest(ApiResponse.Fail("Activity values must be non-negative."));
 
-        var date = request.ActivityDate ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var date = request.ActivityDate ?? MyApi.Services.ReaderMetricsHelper.GetCairoToday();
         var activity = await _db.UserDailyActivities.FindAsync(userId.Value, date);
         if (activity is null)
         {
@@ -239,6 +239,8 @@ public class EngagementController : ControllerBase
         if (user is null) return;
         user.Points += delta;
         user.LevelNumber = Math.Max(1, (user.Points / 500) + 1);
+        var thresholds = await _db.TierThresholds.AsNoTracking().OrderBy(t => t.MinPoints).ToListAsync();
+        user.TierLevel = MyApi.Services.ReaderMetricsHelper.ResolveTierCode(user.Points, thresholds);
         user.UpdatedAt = DateTime.UtcNow;
         _db.PointTransactions.Add(new PointTransaction
         {

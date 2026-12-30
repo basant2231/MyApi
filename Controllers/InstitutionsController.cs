@@ -170,7 +170,7 @@ public class InstitutionsController : ControllerBase
         var userId = GetUserId();
         if (userId is null) return Unauthorized(ApiResponse.Fail("Invalid token.", 401));
 
-        var rows = await _db.UserFavoriteCategories.AsNoTracking()
+        var rows = await _db.UserInterests.AsNoTracking()
             .Include(f => f.Category)
             .Where(f => f.UserId == userId.Value)
             .OrderByDescending(f => f.Category.Priority).ThenBy(f => f.Category.SortOrder)
@@ -208,11 +208,11 @@ public class InstitutionsController : ControllerBase
             return BadRequest(ApiResponse.Fail("One or more selected categories do not exist or are hidden."));
 
         await using var tx = await _db.Database.BeginTransactionAsync();
-        var existing = await _db.UserFavoriteCategories.Where(f => f.UserId == userId.Value).ToListAsync();
-        _db.UserFavoriteCategories.RemoveRange(existing);
+        var existing = await _db.UserInterests.Where(f => f.UserId == userId.Value).ToListAsync();
+        _db.UserInterests.RemoveRange(existing);
         foreach (var catId in distinctIds)
         {
-            _db.UserFavoriteCategories.Add(new UserFavoriteCategory
+            _db.UserInterests.Add(new UserInterest
             {
                 UserId = userId.Value,
                 CategoryId = catId,

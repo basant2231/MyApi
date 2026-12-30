@@ -237,6 +237,70 @@ public class BooksController : ControllerBase
         return Ok(ApiResponse<PaginatedResponse<BookResponse>>.Ok(result));
     }
 
+    /// <summary>
+    /// Get my ordered favorites shelf (contiguous 1..N ranks + optimistic version token).
+    /// </summary>
+    [Authorize]
+    [HttpGet("my/favorites/ordered")]
+    [ProducesResponseType(typeof(ApiResponse<OrderedFavoritesResponse>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> GetOrderedFavorites()
+    {
+        var userId = GetRequiredUserId();
+        return Ok(ApiResponse<OrderedFavoritesResponse>.Ok(await _bookService.GetOrderedFavoritesAsync(userId)));
+    }
+
+    /// <summary>
+    /// Atomically reorder all favorited books (strict 1..N permutation with optimistic concurrency).
+    /// </summary>
+    [Authorize]
+    [HttpPut("my/favorites/reorder")]
+    [ProducesResponseType(typeof(ApiResponse<OrderedFavoritesResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> ReorderFavorites([FromBody] ReorderFavoritesRequest request)
+    {
+        var userId = GetRequiredUserId();
+        try
+        {
+            var updated = await _bookService.ReorderFavoritesAsync(userId, request);
+            return Ok(ApiResponse<OrderedFavoritesResponse>.Ok(updated, "Favorites order updated."));
+        }
+        catch (FavoritesConflictException ex)
+        {
+            return Conflict(ApiResponse.Fail(ex.Message, 409));
+        }
+        catch (FavoritesUnprocessableException ex)
+        {
+            return UnprocessableEntity(ApiResponse.Fail(ex.Message, 422));
+        }
+    }
+
+    /// <summary>
+    /// Move a single favorited book to target 1-based rank (atomic 1..N re-index + version guard).
+    /// </summary>
+    [Authorize]
+    [HttpPost("my/favorites/move")]
+    [ProducesResponseType(typeof(ApiResponse<OrderedFavoritesResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> MoveFavorite([FromBody] MoveFavoriteRequest request)
+    {
+        var userId = GetRequiredUserId();
+        try
+        {
+            var updated = await _bookService.MoveFavoriteAsync(userId, request);
+            return Ok(ApiResponse<OrderedFavoritesResponse>.Ok(updated, "Favorite moved."));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(ApiResponse.Fail(ex.Message, 404));
+        }
+        catch (FavoritesConflictException ex)
+        {
+            return Conflict(ApiResponse.Fail(ex.Message, 409));
+        }
+    }
+
     // ────────────── READING PROGRESS ──────────────
 
     /// <summary>

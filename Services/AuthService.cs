@@ -367,7 +367,18 @@ public class AuthService : IAuthService
         var user = await _db.Users.FindAsync(userId)
             ?? throw new KeyNotFoundException("User not found.");
 
-        return MapUserProfile(user);
+        string? avatarUrl = null;
+        if (user.ProfilePictureId.HasValue)
+        {
+            avatarUrl = await _db.Assets.AsNoTracking()
+                .Where(a => a.Id == user.ProfilePictureId.Value)
+                .Select(a => a.Url)
+                .FirstOrDefaultAsync();
+        }
+
+        var profile = MapUserProfile(user);
+        profile.AvatarUrl = avatarUrl;
+        return profile;
     }
 
     public async Task<UserProfile> AcceptTermsAsync(long userId, string termsVersion, string ipAddress)
@@ -530,6 +541,8 @@ public class AuthService : IAuthService
         FullName = user.FullName,
         Bio = user.Bio,
         ProfilePictureId = user.ProfilePictureId,
+        ActiveBadgeId = user.ActiveBadgeId,
+        FavoritesVersion = user.FavoritesVersion,
         PrimaryGovernorateId = user.PrimaryGovernorateId,
         PrimaryInstitutionId = user.PrimaryInstitutionId,
         EducationalStage = user.EducationalStage,

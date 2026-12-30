@@ -324,4 +324,54 @@ public class ExtendedTests
         Assert.False(new UpdateParticipantCredentialsRequestValidator().Validate(new UpdateParticipantCredentialsRequest { Email = "not-email" }).IsValid);
         Assert.True(new UpdateParticipantCredentialsRequestValidator().Validate(new UpdateParticipantCredentialsRequest { FullName = "Ahmed", Email = "ahmed@example.com" }).IsValid);
     }
+
+    [Fact]
+    public void ReaderMetricsHelper_And_FavoritesValidators_ComputeAuthoritativeMetrics()
+    {
+        // Tier & XP (9750 -> Diamond, 250 remaining to Legend)
+        var tier9750 = ReaderMetricsHelper.ComputeTierProgress(9750);
+        Assert.Equal("diamond", tier9750.CurrentTier);
+        Assert.Equal("legend", tier9750.NextTier);
+        Assert.Equal(250, tier9750.PointsRemainingToNextTier);
+        Assert.Equal(250, tier9750.PointsRemainingToLegendary);
+        Assert.Equal(93.8, tier9750.ProgressPercent);
+        Assert.Equal("legend", ReaderMetricsHelper.ResolveTierCode(10000));
+
+        // Adventure Map at 24 finished books: nodes 1, 10, 30(current), 50(locked), 100(locked)
+        var map = ReaderMetricsHelper.ComputeAdventureMap(24, 12);
+        Assert.Equal(12, map.StreakDays);
+        Assert.Equal(30, map.CurrentTargetBooks);
+        Assert.Equal(6, map.BooksRemainingToNextTarget);
+        Assert.Equal([1, 10, 30, 50, 100], map.Milestones.Select(m => m.TargetBooks).ToArray());
+        Assert.Equal(["completed", "completed", "current", "locked", "locked"], map.Milestones.Select(m => m.State).ToArray());
+        Assert.Equal([false, false, false, true, true], map.Milestones.Select(m => m.IsLocked).ToArray());
+
+        // Reader DNA largest-remainder sums to 100 exactly
+        var dna3 = ReaderMetricsHelper.ComputeLargestRemainderPercentages([
+            (1, "Literature", "الأدب", 1),
+            (2, "Science", "العلوم", 1),
+            (3, "History", "التاريخ", 1)
+        ]);
+        Assert.Equal(100, dna3.Sum(c => (int)c.Percentage));
+        Assert.Empty(ReaderMetricsHelper.ComputeLargestRemainderPercentages([]));
+
+        // Africa/Cairo midnight rollover: 2026-12-30T22:30:00Z -> 2026-12-31 in Cairo (UTC+2)
+        var cairoDate = ReaderMetricsHelper.GetCairoToday(new DateTime(2026, 12, 30, 22, 30, 0, DateTimeKind.Utc));
+        Assert.Equal(new DateOnly(2026, 12, 31), cairoDate);
+
+        // 16-week heatmap always produces 112 contiguous days
+        var hm = ReaderMetricsHelper.Build16WeekHeatmap([
+            new UserDailyActivity { ActivityDate = cairoDate, MinutesRead = 65, PagesRead = 40 }
+        ], cairoDate, 153.0);
+        Assert.Equal(112, hm.Days.Count);
+        Assert.Equal(1, hm.TotalActiveDays);
+        Assert.Equal(4, hm.Days[^1].IntensityLevel);
+        Assert.Equal(153.0, hm.HoursThisYear);
+
+        // Favorites validators reject duplicates & non-positive move ranks
+        Assert.False(new ReorderFavoritesRequestValidator().Validate(new ReorderFavoritesRequest { OrderedBookIds = [1, 1, 2] }).IsValid);
+        Assert.True(new ReorderFavoritesRequestValidator().Validate(new ReorderFavoritesRequest { ExpectedVersion = 3, OrderedBookIds = [3, 1, 2] }).IsValid);
+        Assert.False(new MoveFavoriteRequestValidator().Validate(new MoveFavoriteRequest { ExpectedVersion = 1, BookId = 5, ToRank = 0 }).IsValid);
+        Assert.True(new MoveFavoriteRequestValidator().Validate(new MoveFavoriteRequest { ExpectedVersion = 1, BookId = 5, ToRank = 2 }).IsValid);
+    }
 }

@@ -117,6 +117,8 @@ public class AppDbContext : DbContext
     public DbSet<MaintenanceLog> MaintenanceLogs => Set<MaintenanceLog>();
     public DbSet<NotificationAudit> NotificationAudits => Set<NotificationAudit>();
     public DbSet<RecommendationLog> RecommendationLogs => Set<RecommendationLog>();
+    public DbSet<UserInterest> UserInterests => Set<UserInterest>();
+    public DbSet<TierThreshold> TierThresholds => Set<TierThreshold>();
     public DbSet<SyncConflict> SyncConflicts => Set<SyncConflict>();
 
     // Extended read-only views & materialized views (10 — bringing coverage to 11/11)
@@ -158,6 +160,8 @@ public class AppDbContext : DbContext
             e.Property(x => x.Points).HasColumnName("points");
             e.Property(x => x.TierLevel).HasColumnName("tier_level").HasMaxLength(40).IsRequired();
             e.Property(x => x.LevelNumber).HasColumnName("level_number");
+            e.Property(x => x.ActiveBadgeId).HasColumnName("active_badge_id");
+            e.Property(x => x.FavoritesVersion).HasColumnName("favorites_version");
             e.Property(x => x.NationalNrpCodeHash).HasColumnName("national_nrp_code_hash").HasMaxLength(64);
             e.Property(x => x.NationalNrpCodeEncrypted).HasColumnName("national_nrp_code_encrypted");
             e.Property(x => x.AccountStatus).HasColumnName("account_status").HasMaxLength(30).IsRequired();
@@ -729,6 +733,27 @@ public class AppDbContext : DbContext
             e.Property(x => x.RequestId).HasColumnName("request_id").HasMaxLength(64);
             e.Property(x => x.UserAgent).HasColumnName("user_agent").HasMaxLength(256);
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
+        });
+
+        modelBuilder.Entity<UserInterest>(e =>
+        {
+            e.ToTable("user_interests");
+            e.HasKey(x => new { x.UserId, x.CategoryId });
+            e.Property(x => x.UserId).HasColumnName("user_id");
+            e.Property(x => x.CategoryId).HasColumnName("category_id");
+            e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.HasOne(x => x.Category).WithMany().HasForeignKey(x => x.CategoryId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TierThreshold>(e =>
+        {
+            e.ToTable("tier_thresholds");
+            e.HasKey(x => x.TierCode);
+            e.Property(x => x.TierCode).HasColumnName("tier_code").HasMaxLength(40);
+            e.Property(x => x.NameAr).HasColumnName("name_ar").HasMaxLength(60).IsRequired();
+            e.Property(x => x.NameEn).HasColumnName("name_en").HasMaxLength(60).IsRequired();
+            e.Property(x => x.MinPoints).HasColumnName("min_points");
+            e.Property(x => x.SortOrder).HasColumnName("sort_order");
         });
 
         modelBuilder.ApplyPhaseCConfiguration();

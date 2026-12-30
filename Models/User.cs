@@ -26,6 +26,8 @@ public class User
     public int Points { get; set; }
     public string TierLevel { get; set; } = "beginner";
     public int LevelNumber { get; set; } = 1;
+    public long? ActiveBadgeId { get; set; }
+    public int FavoritesVersion { get; set; } = 1;
     public string? NationalNrpCodeHash { get; set; }
     public byte[]? NationalNrpCodeEncrypted { get; set; }
     public string AccountStatus { get; set; } = "active";

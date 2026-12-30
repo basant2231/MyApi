@@ -587,6 +587,8 @@ public class ApiKeySummaryDto
 
 public class FollowsSummaryDto
 {
+    public int FollowingCount { get; set; }
+    public int FollowerCount { get; set; }
     public List<long> FollowingUserIds { get; set; } = [];
     public List<long> FollowerUserIds { get; set; } = [];
 }

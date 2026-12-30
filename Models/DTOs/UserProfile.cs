@@ -12,6 +12,9 @@ public class UserProfile
     public string? FullName { get; set; }
     public string? Bio { get; set; }
     public long? ProfilePictureId { get; set; }
+    public string? AvatarUrl { get; set; }
+    public long? ActiveBadgeId { get; set; }
+    public int FavoritesVersion { get; set; } = 1;
     public long? PrimaryGovernorateId { get; set; }
     public long? PrimaryInstitutionId { get; set; }
     public string? EducationalStage { get; set; }

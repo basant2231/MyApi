@@ -5,6 +5,9 @@ using MyApi.Models.DTOs;
 
 namespace MyApi.Services;
 
+public sealed class FavoritesConflictException(string message) : Exception(message);
+public sealed class FavoritesUnprocessableException(string message) : Exception(message);
+
 /// <summary>
 /// Maps catalog, favorites, and reading progress endpoints onto normalized NRP v5.0
 /// PostgreSQL tables (`books`, `authors`, `categories`, `book_categories`, `assets`,
@@ -220,29 +223,171 @@ public class BookService : IBookService
         var exists = await _db.Books.AnyAsync(b => b.Id == bookId && !b.IsDeleted);
         if (!exists) throw new KeyNotFoundException("Book not found.");
 
+        await using var tx = await _db.Database.BeginTransactionAsync();
+        await LockUserForFavoritesAsync(userId);
+
         var existing = await _db.UserFavorites
             .FirstOrDefaultAsync(uf => uf.UserId == userId && uf.BookId == bookId);
 
         if (existing is not null)
         {
             _db.UserFavorites.Remove(existing);
+            await _db.SaveChangesAsync();
+
+            // Compact remaining rows to contiguous 1..N (DEFERRABLE UNIQUE constraint)
+            var remaining = await _db.UserFavorites
+                .Where(uf => uf.UserId == userId)
+                .OrderBy(uf => uf.DisplayOrder)
+                .ThenBy(uf => uf.Id)
+                .ToListAsync();
+            for (var i = 0; i < remaining.Count; i++)
+                remaining[i].DisplayOrder = i + 1;
+
             _logger.LogInformation("User {UserId} unfavorited book {BookId}", userId, bookId);
         }
         else
         {
+            var maxOrder = await _db.UserFavorites
+                .Where(uf => uf.UserId == userId)
+                .Select(uf => (int?)uf.DisplayOrder)
+                .MaxAsync() ?? 0;
+
             _db.UserFavorites.Add(new UserFavorite
             {
                 UserId = userId,
                 BookId = bookId,
-                DisplayOrder = 0,
+                DisplayOrder = maxOrder + 1,
                 CreatedAt = DateTime.UtcNow
             });
-            _logger.LogInformation("User {UserId} favorited book {BookId}", userId, bookId);
+            _logger.LogInformation("User {UserId} favorited book {BookId} at rank {Rank}", userId, bookId, maxOrder + 1);
         }
 
+        await BumpFavoritesVersionAsync(userId);
         await _db.SaveChangesAsync();
+        await tx.CommitAsync();
+
         return await GetBookByIdAsync(bookId, userId, userType);
     }
+
+    public async Task<OrderedFavoritesResponse> GetOrderedFavoritesAsync(long userId)
+    {
+        var version = await _db.Users.AsNoTracking()
+            .Where(u => u.Id == userId)
+            .Select(u => u.FavoritesVersion)
+            .FirstOrDefaultAsync();
+        if (version == 0) version = 1;
+
+        var items = await _db.UserFavorites.AsNoTracking()
+            .Where(uf => uf.UserId == userId && !uf.Book.IsDeleted)
+            .OrderBy(uf => uf.DisplayOrder)
+            .ThenBy(uf => uf.Id)
+            .Take(200)
+            .Select(uf => new OrderedFavoriteItemDto
+            {
+                BookId = uf.BookId,
+                Rank = uf.DisplayOrder,
+                Title = uf.Book.Title,
+                Author = uf.Book.Author != null ? uf.Book.Author.Name : string.Empty,
+                CoverUrl = uf.Book.CoverAsset != null ? uf.Book.CoverAsset.Url : null,
+                HasCover = uf.Book.CoverAsset != null && uf.Book.CoverAsset.Url != "",
+                CoverFallbackColorKey = ReaderMetricsHelper.PickCoverFallbackColorKey(uf.BookId)
+            })
+            .ToListAsync();
+
+        return new OrderedFavoritesResponse { Version = version, Items = items };
+    }
+
+    public async Task<OrderedFavoritesResponse> ReorderFavoritesAsync(long userId, ReorderFavoritesRequest request)
+    {
+        await using var tx = await _db.Database.BeginTransactionAsync();
+        var currentVersion = await LockUserForFavoritesAsync(userId);
+
+        if (request.ExpectedVersion.HasValue && request.ExpectedVersion.Value != currentVersion)
+            throw new FavoritesConflictException(
+                $"Favorites shelf was modified concurrently (expected version {request.ExpectedVersion.Value}, current version {currentVersion}).");
+
+        var favs = await _db.UserFavorites
+            .Where(uf => uf.UserId == userId)
+            .OrderBy(uf => uf.DisplayOrder).ThenBy(uf => uf.Id)
+            .ToListAsync();
+
+        var requestedIds = request.OrderedBookIds;
+        var currentIds = favs.Select(f => f.BookId).ToHashSet();
+
+        if (requestedIds.Count != favs.Count || !requestedIds.All(id => currentIds.Contains(id)))
+            throw new FavoritesUnprocessableException(
+                $"OrderedBookIds must be an exact permutation of your {favs.Count} favorited book(s).");
+
+        var map = favs.ToDictionary(f => f.BookId);
+        var changed = false;
+        for (var i = 0; i < requestedIds.Count; i++)
+        {
+            var newRank = i + 1;
+            if (map[requestedIds[i]].DisplayOrder != newRank)
+            {
+                map[requestedIds[i]].DisplayOrder = newRank;
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            await BumpFavoritesVersionAsync(userId);
+            await _db.SaveChangesAsync();
+        }
+        await tx.CommitAsync();
+
+        return await GetOrderedFavoritesAsync(userId);
+    }
+
+    public async Task<OrderedFavoritesResponse> MoveFavoriteAsync(long userId, MoveFavoriteRequest request)
+    {
+        await using var tx = await _db.Database.BeginTransactionAsync();
+        var currentVersion = await LockUserForFavoritesAsync(userId);
+
+        if (request.ExpectedVersion != currentVersion)
+            throw new FavoritesConflictException(
+                $"Favorites shelf was modified concurrently (expected version {request.ExpectedVersion}, current version {currentVersion}).");
+
+        var favs = await _db.UserFavorites
+            .Where(uf => uf.UserId == userId)
+            .OrderBy(uf => uf.DisplayOrder).ThenBy(uf => uf.Id)
+            .ToListAsync();
+
+        var targetIndex = favs.FindIndex(f => f.BookId == request.BookId);
+        if (targetIndex < 0)
+            throw new KeyNotFoundException("Book is not in your favorites.");
+
+        var item = favs[targetIndex];
+        favs.RemoveAt(targetIndex);
+        var clampedIndex = Math.Clamp(request.ToRank - 1, 0, favs.Count);
+        favs.Insert(clampedIndex, item);
+
+        for (var i = 0; i < favs.Count; i++)
+            favs[i].DisplayOrder = i + 1;
+
+        await BumpFavoritesVersionAsync(userId);
+        await _db.SaveChangesAsync();
+        await tx.CommitAsync();
+
+        return await GetOrderedFavoritesAsync(userId);
+    }
+
+    private async Task<int> LockUserForFavoritesAsync(long userId)
+    {
+        var conn = _db.Database.GetDbConnection();
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT favorites_version FROM users WHERE id = @uid FOR UPDATE;";
+        var p = cmd.CreateParameter(); p.ParameterName = "@uid"; p.Value = userId; cmd.Parameters.Add(p);
+        var scalar = await cmd.ExecuteScalarAsync();
+        if (scalar is null || scalar is DBNull)
+            throw new KeyNotFoundException("User not found.");
+        return Convert.ToInt32(scalar);
+    }
+
+    private Task BumpFavoritesVersionAsync(long userId)
+        => _db.Database.ExecuteSqlRawAsync(
+            "UPDATE users SET favorites_version = favorites_version + 1, updated_at = NOW() WHERE id = {0};", userId);
 
     public async Task<PaginatedResponse<BookResponse>> GetFavoritesAsync(long userId, int page, int pageSize)
     {
@@ -490,12 +635,16 @@ public class BookService : IBookService
             ApprovalStatus = book.ApprovalStatus,
             CreatedAt = book.CreatedAt,
             AddedByUsername = book.AddedByUser?.Username ?? "NRP Catalog",
-            FavoriteCount = book.FavoritedBy.Count
+            FavoriteCount = book.FavoritedBy.Count,
+            HasCover = !string.IsNullOrWhiteSpace(book.CoverAsset?.Url),
+            CoverFallbackColorKey = ReaderMetricsHelper.PickCoverFallbackColorKey(book.Id)
         };
 
         if (userId.HasValue)
         {
-            response.IsFavorited = book.FavoritedBy.Any(uf => uf.UserId == userId.Value);
+            var myFav = book.FavoritedBy.FirstOrDefault(uf => uf.UserId == userId.Value);
+            response.IsFavorited = myFav is not null;
+            response.FavoriteRank = myFav?.DisplayOrder;
 
             var userBook = book.UserBooks.FirstOrDefault(ub => ub.UserId == userId.Value && !ub.IsDeleted);
             if (userBook is not null)

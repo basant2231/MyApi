@@ -14,6 +14,9 @@ public interface IBookService
 
     Task<BookResponse> ToggleFavoriteAsync(long bookId, long userId, string? userType);
     Task<PaginatedResponse<BookResponse>> GetFavoritesAsync(long userId, int page, int pageSize);
+    Task<OrderedFavoritesResponse> GetOrderedFavoritesAsync(long userId);
+    Task<OrderedFavoritesResponse> ReorderFavoritesAsync(long userId, ReorderFavoritesRequest request);
+    Task<OrderedFavoritesResponse> MoveFavoriteAsync(long userId, MoveFavoriteRequest request);
 
     Task<ReadingProgressResponse> UpdateReadingProgressAsync(
         long bookId, UpdateReadingProgressRequest request, long userId);

@@ -21,36 +21,50 @@ public class SocialExtrasController : ControllerBase
     // ── Follows ──
     [Authorize]
     [HttpPost("users/{targetUserId:long}/follow")]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<FollowActionResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Follow(long targetUserId)
     {
         var userId = GetUserId();
         if (userId is null) return Unauthorized(ApiResponse.Fail("Invalid token.", 401));
         if (userId.Value == targetUserId) return BadRequest(ApiResponse.Fail("You cannot follow yourself."));
 
+        if (!await UserExistsAsync(targetUserId))
+            return NotFound(ApiResponse.Fail("Target user not found.", 404));
+
         if (!await _db.UserFollows.AnyAsync(f => f.FollowerId == userId.Value && f.FollowingId == targetUserId))
         {
             _db.UserFollows.Add(new UserFollow { FollowerId = userId.Value, FollowingId = targetUserId, CreatedAt = DateTime.UtcNow });
             await _db.SaveChangesAsync();
         }
-        return Ok(ApiResponse.Ok("Now following user."));
+        var followerCount = await GetFollowerCountAsync(targetUserId);
+        return Ok(ApiResponse<FollowActionResponse>.Ok(
+            new FollowActionResponse { TargetUserId = targetUserId, IsFollowing = true, FollowerCount = followerCount },
+            "Now following user."));
     }
 
     [Authorize]
     [HttpDelete("users/{targetUserId:long}/follow")]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse<FollowActionResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Unfollow(long targetUserId)
     {
         var userId = GetUserId();
         if (userId is null) return Unauthorized(ApiResponse.Fail("Invalid token.", 401));
+        if (!await UserExistsAsync(targetUserId))
+            return NotFound(ApiResponse.Fail("Target user not found.", 404));
+
         var existing = await _db.UserFollows.FindAsync(userId.Value, targetUserId);
         if (existing is not null)
         {
             _db.UserFollows.Remove(existing);
             await _db.SaveChangesAsync();
         }
-        return Ok(ApiResponse.Ok("Unfollowed user."));
+        var followerCount = await GetFollowerCountAsync(targetUserId);
+        return Ok(ApiResponse<FollowActionResponse>.Ok(
+            new FollowActionResponse { TargetUserId = targetUserId, IsFollowing = false, FollowerCount = followerCount },
+            "Unfollowed user."));
     }
 
     [Authorize]
@@ -62,7 +76,53 @@ public class SocialExtrasController : ControllerBase
         if (userId is null) return Unauthorized(ApiResponse.Fail("Invalid token.", 401));
         var following = await _db.UserFollows.AsNoTracking().Where(f => f.FollowerId == userId.Value).Select(f => f.FollowingId).ToListAsync();
         var followers = await _db.UserFollows.AsNoTracking().Where(f => f.FollowingId == userId.Value).Select(f => f.FollowerId).ToListAsync();
-        return Ok(ApiResponse<FollowsSummaryDto>.Ok(new FollowsSummaryDto { FollowingUserIds = following, FollowerUserIds = followers }));
+        return Ok(ApiResponse<FollowsSummaryDto>.Ok(new FollowsSummaryDto
+        {
+            FollowingCount = following.Count,
+            FollowerCount = followers.Count,
+            FollowingUserIds = following,
+            FollowerUserIds = followers
+        }));
+    }
+
+    private async Task<bool> UserExistsAsync(long targetUserId)
+    {
+        await _db.Database.OpenConnectionAsync(HttpContext.RequestAborted);
+        try
+        {
+            var conn = _db.Database.GetDbConnection();
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT nrp_user_exists(@uid);";
+            var p = cmd.CreateParameter();
+            p.ParameterName = "@uid";
+            p.Value = targetUserId;
+            cmd.Parameters.Add(p);
+            var scalar = await cmd.ExecuteScalarAsync(HttpContext.RequestAborted);
+            return scalar is true;
+        }
+        finally
+        {
+            await _db.Database.CloseConnectionAsync();
+        }
+    }
+
+    private async Task<long> GetFollowerCountAsync(long targetUserId)
+    {
+        await _db.Database.OpenConnectionAsync(HttpContext.RequestAborted);
+        try
+        {
+            var conn = _db.Database.GetDbConnection();
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT follower_count FROM nrp_get_public_profile_header(@uid, @viewer);";
+            var p1 = cmd.CreateParameter(); p1.ParameterName = "@uid"; p1.Value = targetUserId; cmd.Parameters.Add(p1);
+            var p2 = cmd.CreateParameter(); p2.ParameterName = "@viewer"; p2.Value = GetUserId() is long v ? v : DBNull.Value; cmd.Parameters.Add(p2);
+            var scalar = await cmd.ExecuteScalarAsync(HttpContext.RequestAborted);
+            return scalar is long l ? l : Convert.ToInt64(scalar ?? 0L);
+        }
+        finally
+        {
+            await _db.Database.CloseConnectionAsync();
+        }
     }
 
     // ── Book Clubs & Sessions ──

@@ -174,6 +174,7 @@ public class UpdateUserInterestsRequest
 
 public class ReorderFavoritesRequest
 {
+    public int? ExpectedVersion { get; set; }
     public List<long> OrderedBookIds { get; set; } = [];
 }
 
@@ -181,7 +182,55 @@ public class AdventureMilestoneDto
 {
     public int TargetBooks { get; set; }
     public string Label { get; set; } = string.Empty;
+    public string LabelAr { get; set; } = string.Empty;
     public bool IsReached { get; set; }
+    public bool IsLocked { get; set; }
+    public string State { get; set; } = "locked"; // completed | current | locked
+}
+
+public class TierProgressDto
+{
+    public string CurrentTier { get; set; } = "beginner";
+    public string NameAr { get; set; } = string.Empty;
+    public string NameEn { get; set; } = string.Empty;
+    public int Points { get; set; }
+    public string? NextTier { get; set; }
+    public int? NextTierThreshold { get; set; }
+    public int PointsRemainingToNextTier { get; set; }
+    public int PointsRemainingToLegendary { get; set; }
+    public double ProgressPercent { get; set; }
+}
+
+public class AdventureMapDto
+{
+    public int StreakDays { get; set; }
+    public int BooksFinished { get; set; }
+    public int CurrentTargetBooks { get; set; }
+    public int BooksRemainingToNextTarget { get; set; }
+    public List<AdventureMilestoneDto> Milestones { get; set; } = [];
+}
+
+public class HeatmapDayDto
+{
+    public DateOnly Date { get; set; }
+    public int MinutesRead { get; set; }
+    public int PagesRead { get; set; }
+    public int IntensityLevel { get; set; } // 0..4
+}
+
+public class Heatmap16WeeksDto
+{
+    public string Timezone { get; set; } = "Africa/Cairo";
+    public int TotalActiveDays { get; set; }
+    public double HoursThisYear { get; set; }
+    public List<HeatmapDayDto> Days { get; set; } = [];
+}
+
+public class ReaderDnaBreakdownDto
+{
+    public int SumPercent { get; set; }
+    public bool IsEmpty { get; set; }
+    public List<CategoryShareDto> Categories { get; set; } = [];
 }
 
 public class ReaderDnaResponse
@@ -198,4 +247,10 @@ public class ReaderDnaResponse
     public List<CategoryShareDto> CategoryDistribution { get; set; } = [];
     public List<AdventureMilestoneDto> JourneyMilestones { get; set; } = [];
     public List<WeeklyActivityPointDto> Last16WeeksActivity { get; set; } = [];
+
+    // Authoritative nested structures (Screen 1 — Account / Reader Identity Hub)
+    public TierProgressDto Tier { get; set; } = new();
+    public AdventureMapDto AdventureMap { get; set; } = new();
+    public Heatmap16WeeksDto Heatmap16Weeks { get; set; } = new();
+    public ReaderDnaBreakdownDto ReaderDna { get; set; } = new();
 }

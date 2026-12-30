@@ -71,50 +71,56 @@ public class ExtrasController : ControllerBase
         var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId.Value);
         if (user is null) return NotFound(ApiResponse.Fail("User not found.", 404));
 
-        var bookIds = await _db.UserBooks.AsNoTracking()
-            .Where(ub => ub.UserId == userId.Value && !ub.IsDeleted)
+        var thresholds = await _db.TierThresholds.AsNoTracking().OrderBy(t => t.MinPoints).ToListAsync();
+        var tierProgress = ReaderMetricsHelper.ComputeTierProgress(user.Points, thresholds);
+
+        // Count ONLY finished books for Adventure Map & primary-category Reader DNA
+        var finishedBookIds = await _db.UserBooks.AsNoTracking()
+            .Where(ub => ub.UserId == userId.Value && !ub.IsDeleted && ub.ReadStatus == "finished")
             .Select(ub => ub.BookId)
             .ToListAsync();
 
-        var catDist = new List<CategoryShareDto>();
-        if (bookIds.Count > 0)
+        var primaryCategories = new List<(long CategoryId, string Name, string? NameAr, int BookCount)>();
+        if (finishedBookIds.Count > 0)
         {
-            var groups = await _db.BookCategories.AsNoTracking()
-                .Where(bc => bookIds.Contains(bc.BookId))
-                .GroupBy(bc => new { bc.CategoryId, bc.Category.Name, bc.Category.NameAr })
-                .Select(g => new { g.Key.CategoryId, g.Key.Name, g.Key.NameAr, Count = g.Count() })
-                .OrderByDescending(g => g.Count)
+            var bookPrimaryCats = await _db.BookCategories.AsNoTracking()
+                .Where(bc => finishedBookIds.Contains(bc.BookId))
+                .Select(bc => new { bc.BookId, bc.SortOrder, bc.CategoryId, bc.Category.Name, bc.Category.NameAr })
                 .ToListAsync();
-            var total = groups.Sum(g => g.Count);
-            if (total > 0)
-            {
-                catDist = groups.Select(g => new CategoryShareDto
-                {
-                    CategoryId = g.CategoryId,
-                    Name = g.Name,
-                    NameAr = g.NameAr,
-                    BookCount = g.Count,
-                    Percentage = Math.Round((double)g.Count / total * 100.0, 1)
-                }).ToList();
-            }
+
+            // Pick ONE primary category per finished book so multi-tag books never inflate totals
+            primaryCategories = bookPrimaryCats
+                .GroupBy(x => x.BookId)
+                .Select(g => g.OrderBy(x => x.SortOrder).ThenBy(x => x.CategoryId).First())
+                .GroupBy(x => new { x.CategoryId, x.Name, x.NameAr })
+                .Select(g => (g.Key.CategoryId, g.Key.Name, g.Key.NameAr, g.Count()))
+                .ToList();
         }
 
-        var since16Weeks = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-111));
-        var activity = await _db.UserDailyActivities.AsNoTracking()
-            .Where(a => a.UserId == userId.Value && a.ActivityDate >= since16Weeks)
-            .OrderBy(a => a.ActivityDate)
-            .Select(a => new WeeklyActivityPointDto
-            {
-                ActivityDate = a.ActivityDate,
-                MinutesRead = a.MinutesRead,
-                PagesRead = a.PagesRead,
-                SessionsCount = a.SessionsCount
-            }).ToListAsync();
+        var dnaCategories = ReaderMetricsHelper.ComputeLargestRemainderPercentages(primaryCategories);
+        var dnaSum = dnaCategories.Sum(c => (int)c.Percentage);
 
-        var totalMinutes = await _db.UserDailyActivities.AsNoTracking()
-            .Where(a => a.UserId == userId.Value).SumAsync(a => a.MinutesRead);
-        var booksCount = bookIds.Count;
-        var nextTierTarget = user.Points < 500 ? 500 : user.Points < 2000 ? 2000 : user.Points < 5000 ? 5000 : 10000;
+        var streakDays = await _db.UserStreaks.AsNoTracking()
+            .Where(s => s.UserId == userId.Value)
+            .Select(s => s.CurrentStreakDays)
+            .FirstOrDefaultAsync();
+        var adventureMap = ReaderMetricsHelper.ComputeAdventureMap(finishedBookIds.Count, streakDays);
+
+        // Africa/Cairo calendar boundaries for 16-week grid + current-year hours ("153 ساعة هذا العام")
+        var cairoToday = ReaderMetricsHelper.GetCairoToday();
+        var start16Weeks = cairoToday.AddDays(-111);
+        var yearStart = new DateOnly(cairoToday.Year, 1, 1);
+
+        var recentRows = await _db.UserDailyActivities.AsNoTracking()
+            .Where(a => a.UserId == userId.Value && a.ActivityDate >= start16Weeks && a.ActivityDate <= cairoToday)
+            .OrderBy(a => a.ActivityDate)
+            .ToListAsync();
+
+        var ytdMinutes = await _db.UserDailyActivities.AsNoTracking()
+            .Where(a => a.UserId == userId.Value && a.ActivityDate >= yearStart && a.ActivityDate <= cairoToday)
+            .SumAsync(a => a.MinutesRead);
+        var hoursThisYear = Math.Round(ytdMinutes / 60.0, 1);
+        var heatmap = ReaderMetricsHelper.Build16WeekHeatmap(recentRows, cairoToday, hoursThisYear);
 
         return Ok(ApiResponse<ReaderDnaResponse>.Ok(new ReaderDnaResponse
         {
@@ -123,42 +129,29 @@ public class ExtrasController : ControllerBase
             Username = user.Username,
             Points = user.Points,
             LevelNumber = user.LevelNumber,
-            TierLevel = user.TierLevel,
-            BooksCount = booksCount,
-            TotalReadingHours = Math.Round(totalMinutes / 60.0, 1),
-            NextTierPointsTarget = nextTierTarget,
-            CategoryDistribution = catDist,
-            JourneyMilestones =
-            [
-                new AdventureMilestoneDto { TargetBooks = 0, Label = "Start", IsReached = true },
-                new AdventureMilestoneDto { TargetBooks = 10, Label = "10 Books", IsReached = booksCount >= 10 },
-                new AdventureMilestoneDto { TargetBooks = 24, Label = "Explorer (24 Books)", IsReached = booksCount >= 24 },
-                new AdventureMilestoneDto { TargetBooks = 50, Label = "50 Books", IsReached = booksCount >= 50 },
-                new AdventureMilestoneDto { TargetBooks = 100, Label = "Legend (100 Books)", IsReached = booksCount >= 100 }
-            ],
-            Last16WeeksActivity = activity
+            TierLevel = tierProgress.CurrentTier,
+            BooksCount = finishedBookIds.Count,
+            TotalReadingHours = hoursThisYear,
+            NextTierPointsTarget = tierProgress.NextTierThreshold ?? tierProgress.Points,
+            CategoryDistribution = dnaCategories,
+            JourneyMilestones = adventureMap.Milestones,
+            Last16WeeksActivity = recentRows.Select(a => new WeeklyActivityPointDto
+            {
+                ActivityDate = a.ActivityDate,
+                MinutesRead = a.MinutesRead,
+                PagesRead = a.PagesRead,
+                SessionsCount = a.SessionsCount
+            }).ToList(),
+            Tier = tierProgress,
+            AdventureMap = adventureMap,
+            Heatmap16Weeks = heatmap,
+            ReaderDna = new ReaderDnaBreakdownDto
+            {
+                SumPercent = dnaSum,
+                IsEmpty = dnaCategories.Count == 0,
+                Categories = dnaCategories
+            }
         }));
-    }
-
-    [Authorize]
-    [HttpPut("books/my/favorites/reorder")]
-    [Tags("Books")]
-    [ProducesResponseType(typeof(ApiResponse), StatusCodes.Status200OK)]
-    public async Task<IActionResult> ReorderMyFavorites([FromBody] ReorderFavoritesRequest request)
-    {
-        var userId = GetUserId();
-        if (userId is null) return Unauthorized(ApiResponse.Fail("Invalid token.", 401));
-
-        var favs = await _db.UserFavorites.Where(f => f.UserId == userId.Value).ToListAsync();
-        var map = favs.ToDictionary(f => f.BookId);
-        var order = 0;
-        foreach (var bid in request.OrderedBookIds.Distinct())
-        {
-            if (map.TryGetValue(bid, out var fav))
-                fav.DisplayOrder = order++;
-        }
-        await _db.SaveChangesAsync();
-        return Ok(ApiResponse.Ok("Favorites order updated."));
     }
 
     // ── Streak Recovery ──

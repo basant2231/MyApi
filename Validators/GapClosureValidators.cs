@@ -84,10 +84,33 @@ public class ReorderFavoritesRequestValidator : AbstractValidator<ReorderFavorit
 {
     public ReorderFavoritesRequestValidator()
     {
+        RuleFor(x => x.ExpectedVersion)
+            .GreaterThanOrEqualTo(1)
+            .When(x => x.ExpectedVersion.HasValue);
         RuleFor(x => x.OrderedBookIds)
             .NotNull()
             .Must(ids => ids.Count is >= 1 and <= 200)
-            .WithMessage("OrderedBookIds must contain between 1 and 200 book IDs.");
+            .WithMessage("OrderedBookIds must contain between 1 and 200 book IDs.")
+            .Must(ids => ids.Distinct().Count() == ids.Count)
+            .WithMessage("OrderedBookIds must not contain duplicate book IDs.");
         RuleForEach(x => x.OrderedBookIds).GreaterThan(0);
+    }
+}
+
+public class MoveFavoriteRequestValidator : AbstractValidator<MoveFavoriteRequest>
+{
+    public MoveFavoriteRequestValidator()
+    {
+        RuleFor(x => x.ExpectedVersion).GreaterThanOrEqualTo(1);
+        RuleFor(x => x.BookId).GreaterThan(0);
+        RuleFor(x => x.ToRank).GreaterThanOrEqualTo(1);
+    }
+}
+
+public class EquipBadgeRequestValidator : AbstractValidator<EquipBadgeRequest>
+{
+    public EquipBadgeRequestValidator()
+    {
+        RuleFor(x => x.AchievementId).GreaterThan(0).When(x => x.AchievementId.HasValue);
     }
 }
