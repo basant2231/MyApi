@@ -132,6 +132,7 @@ public class CreateComplaintRequestValidator : AbstractValidator<CreateComplaint
         RuleFor(x => x.Subject).NotEmpty().MaximumLength(250);
         RuleFor(x => x.Description).NotEmpty().MaximumLength(500)
             .WithMessage("Description must not exceed 500 characters per NRP specification.");
+        RuleFor(x => x.AttachmentAssetId).GreaterThan(0).When(x => x.AttachmentAssetId.HasValue);
         RuleFor(x => x.AttachmentUrl).Must(u => Uri.TryCreate(u, UriKind.Absolute, out _))
             .WithMessage("AttachmentUrl must be a valid URL.").When(x => !string.IsNullOrEmpty(x.AttachmentUrl));
     }

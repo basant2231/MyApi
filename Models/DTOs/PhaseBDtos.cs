@@ -212,6 +212,7 @@ public class CreateComplaintRequest
     public string Priority { get; set; } = "normal";
     public string Subject { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
+    public long? AttachmentAssetId { get; set; }
     public string? AttachmentUrl { get; set; }
 }
 
@@ -228,7 +229,12 @@ public class ComplaintUpdateResponse
     public long Id { get; set; }
     public string? PreviousStatus { get; set; }
     public string StatusSnapshot { get; set; } = string.Empty;
+    public string StatusLabelAr { get; set; } = string.Empty;
     public long? AuthorUserId { get; set; }
+    public string? AuthorName { get; set; }
+    public bool IsStaffReply { get; set; }
+    public long? AttachmentAssetId { get; set; }
+    public string? AttachmentUrl { get; set; }
     public string Message { get; set; } = string.Empty;
     public DateTime CreatedAt { get; set; }
 }
@@ -240,13 +246,30 @@ public class ComplaintResponse
     public long UserId { get; set; }
     public long? SeasonId { get; set; }
     public string ComplaintType { get; set; } = string.Empty;
+    public string ComplaintTypeLabelAr { get; set; } = string.Empty;
     public string Priority { get; set; } = "normal";
+    public string PriorityLabelAr { get; set; } = string.Empty;
     public string Subject { get; set; } = string.Empty;
     public string Description { get; set; } = string.Empty;
+    public long? AttachmentAssetId { get; set; }
     public string? AttachmentUrl { get; set; }
+    public string? AttachmentFileName { get; set; }
+    public string? AttachmentMimeType { get; set; }
+    public long? AttachmentSizeBytes { get; set; }
+    public long? ResolutionAttachmentAssetId { get; set; }
+    public string? ResolutionAttachmentUrl { get; set; }
     public string? OfficialResolutionDecision { get; set; }
     public string Status { get; set; } = "open";
+    public string StatusLabelAr { get; set; } = string.Empty;
+    public string SlaTextAr { get; set; } = "سيتم الرد على شكواك خلال 3-5 أيام عمل";
     public long? AssignedCoordinatorId { get; set; }
+    public string? AssignedCoordinatorName { get; set; }
+    public bool IsUnassigned { get; set; }
+    public bool HasStaffReplies { get; set; }
+    public string? EmptyFollowUpMessageAr { get; set; }
+    public ComplaintUpdateResponse? LatestStaffReply { get; set; }
+    public ComplaintReporterCardDto? Reporter { get; set; }
+    public List<ComplaintTimelineStepDto> Timeline { get; set; } = [];
     public DateTime SlaDueAt { get; set; }
     public DateTime? ResolvedAt { get; set; }
     public DateTime CreatedAt { get; set; }

@@ -590,4 +590,66 @@ public class ExtendedTests
         Assert.Equal(0.1, contrib.ContributionPercent);
         Assert.Contains("القاهرة", contrib.ContributionMessageAr);
     }
+
+    [Fact]
+    public void ComplaintsHelper_And_Validators_EnforceSlaTimelineAndRules()
+    {
+        // Thu 2026-10-01 + 1 Egypt business day skips Fri/Sat -> Sun 2026-10-04
+        var thu = new DateTime(2026, 10, 1, 10, 0, 0, DateTimeKind.Utc);
+        Assert.Equal(DayOfWeek.Sunday, ComplaintsHelper.AddEgyptBusinessDays(thu, 1).DayOfWeek);
+        // Thu + 5 business days -> Thu 2026-10-08
+        Assert.Equal(new DateTime(2026, 10, 8, 10, 0, 0, DateTimeKind.Utc), ComplaintsHelper.AddEgyptBusinessDays(thu, 5));
+
+        // Labels & filters
+        Assert.Equal("قيد المراجعة", ComplaintsHelper.GetStatusLabelAr("under_review"));
+        Assert.Equal("مهم", ComplaintsHelper.GetPriorityLabelAr("important"));
+        Assert.Equal("مشكلة تقنية", ComplaintsHelper.GetComplaintTypeLabelAr("technical"));
+        Assert.Equal("open", ComplaintsHelper.NormalizeFilter(" OPEN "));
+        Assert.Throws<ArgumentException>(() => ComplaintsHelper.NormalizeFilter("archived"));
+
+        // Empty follow-up messages
+        Assert.Equal(ComplaintsHelper.DefaultUnassignedEmptyMessageAr, ComplaintsHelper.BuildEmptyFollowUpMessage(false, true));
+        Assert.Equal(ComplaintsHelper.DefaultAssignedEmptyMessageAr, ComplaintsHelper.BuildEmptyFollowUpMessage(false, false));
+        Assert.Null(ComplaintsHelper.BuildEmptyFollowUpMessage(true, true));
+
+        // 4-step timeline: open unassigned -> submitted done, received current
+        var openC = new Complaint { Id = 1, UserId = 10, Status = "open", CreatedAt = thu, UpdatedAt = thu };
+        var openSteps = ComplaintsHelper.BuildTimeline(openC, []);
+        Assert.Equal(4, openSteps.Count);
+        Assert.True(openSteps[0].IsCompleted);
+        Assert.True(openSteps[1].IsCurrent);
+        Assert.False(openSteps[2].IsCompleted);
+        Assert.False(openSteps[3].IsCompleted);
+
+        // Under review with staff reply -> submitted & received done, under_review current
+        var reviewC = new Complaint { Id = 2, UserId = 10, Status = "under_review", AssignedCoordinatorId = 99, CreatedAt = thu, UpdatedAt = thu.AddHours(2) };
+        var reviewSteps = ComplaintsHelper.BuildTimeline(reviewC, [
+            new ComplaintUpdate { AuthorUserId = 99, StatusSnapshot = "under_review", CreatedAt = thu.AddMinutes(30) }
+        ]);
+        Assert.True(reviewSteps[0].IsCompleted);
+        Assert.True(reviewSteps[1].IsCompleted);
+        Assert.True(reviewSteps[2].IsCurrent);
+        Assert.False(reviewSteps[3].IsCompleted);
+
+        // Resolved -> all 4 done
+        var doneC = new Complaint { Id = 3, UserId = 10, Status = "resolved", ResolvedAt = thu.AddDays(1), OfficialResolutionDecision = "Fixed", CreatedAt = thu, UpdatedAt = thu.AddDays(1) };
+        Assert.All(ComplaintsHelper.BuildTimeline(doneC, []), s => Assert.True(s.IsCompleted));
+
+        // Filename fallback
+        Assert.Equal("screenshot_error.png", ComplaintsHelper.ExtractFileName(new Asset { AltText = "screenshot_error.png", Url = "/api/files/1/content?ref=abc.png" }));
+        Assert.Equal("abc.png", ComplaintsHelper.ExtractFileName(new Asset { Url = "/api/files/1/content?ref=abc.png" }));
+
+        // Validators
+        Assert.False(new CreateComplaintRequestValidator().Validate(new CreateComplaintRequest
+        {
+            ComplaintType = "technical", Priority = "important", Subject = "S", Description = "D", AttachmentAssetId = 0
+        }).IsValid);
+        Assert.False(new ReplyComplaintRequestValidator().Validate(new ReplyComplaintRequest { Message = "" }).IsValid);
+        Assert.False(new ReplyComplaintRequestValidator().Validate(new ReplyComplaintRequest { Message = "Hi", Status = "invalid" }).IsValid);
+        Assert.True(new ReplyComplaintRequestValidator().Validate(new ReplyComplaintRequest { Message = "Investigating", Status = "in_progress" }).IsValid);
+        Assert.False(new EscalateComplaintRequestValidator().Validate(new EscalateComplaintRequest { AssignedCoordinatorId = -1 }).IsValid);
+        Assert.True(new EscalateComplaintRequestValidator().Validate(new EscalateComplaintRequest()).IsValid);
+        Assert.False(new CloseComplaintRequestValidator().Validate(new CloseComplaintRequest { Message = "Done", Status = "open" }).IsValid);
+        Assert.True(new CloseComplaintRequestValidator().Validate(new CloseComplaintRequest { Message = "Resolved", Status = "resolved" }).IsValid);
+    }
 }
